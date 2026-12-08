@@ -144,6 +144,18 @@ means.
 The harness and the JSONL logs are not in the repository. They are
 under `/opt/cursor/artifacts/tuning/dqn/`.
 
+All runs in this note predate the current `DQNBot.predict()`. The
+old one went through OpenSpiel's `act_epsilon_greedy`, which draws
+from the global `np.random` even at epsilon 0, so each snapshot
+evaluation advanced the stream that training's exploration and
+replay sampling use. The current code reads the Q network
+directly and picks the same greedy actions, so a run on the same
+seed now follows a different training path: restored steps and
+per-seed means will not reproduce exactly. On seed 42 with one
+thread, old and new code trained in 398 s and 394 s, restored
+steps 340 057 and 280 057, and scored 6899 and 6905 on 300
+careers from seed 1000 (finished 214 and 270).
+
 ## Epsilon schedule (D1)
 
 All runs used 275 000 steps, the length an 8000-episode career
