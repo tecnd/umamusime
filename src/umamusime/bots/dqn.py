@@ -36,7 +36,7 @@ class DQNConfig:
     epsilon_end: float = 0.05
     # Fraction of training steps over which epsilon falls linearly to its
     # floor. OpenSpiel's default "exp" schedule never gets below
-    # end + (1 - end) / e (~0.43 here), so the policy would stay mostly random.
+    # end + (1 - end) / e (~0.40 here), so the policy would stay mostly random.
     epsilon_decay_fraction: float = 0.3
     # Once epsilon reaches its floor, score the greedy policy on this many
     # held-out careers every snapshot_eval_every_steps and restore the best
