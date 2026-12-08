@@ -116,13 +116,18 @@ class DQNBot:
         self._agent = agent
 
     def predict(self, state: UmaState) -> int:
+        # Same greedy choice as OpenSpiel's act_epsilon_greedy(..., 0.0), which
+        # draws from the global np.random even when epsilon is 0 and would
+        # shift the training stream whenever the bot plays mid-training.
+        legal_actions = state.legal_actions()
+        observation = torch.tensor(
+            state.observation_tensor(),
+            dtype=torch.float32,
+            device=self._agent._device,
+        ).unsqueeze(0)
         with torch.inference_mode():
-            action, _ = self._agent.act_epsilon_greedy(
-                state.observation_tensor(),
-                state.legal_actions(),
-                0.0,
-            )
-        return int(action)
+            q_values = self._agent._q_network(observation).squeeze(0)
+        return legal_actions[int(torch.argmax(q_values[legal_actions]))]
 
 
 def evaluate(
