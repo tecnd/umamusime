@@ -103,17 +103,16 @@ class MCTSBot:
 
 def play(
     *,
-    verbose: bool = True,
     seed: int | None = 42,
     game: UmaGame | None = None,
 ) -> base.PlayResult:
     search_rng = split_rngs(seed).bot_rng if seed is not None else None
     bot = MCTSBot(random_state=search_rng)
-    return base.play(bot, game=game, seed=seed, verbose=verbose)
+    return base.play(bot, game=game, seed=seed)
 
 
 def main() -> None:
-    play(verbose=True)
+    base.print_result(play())
 
 
 if __name__ == "__main__":

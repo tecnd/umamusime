@@ -21,7 +21,6 @@ def play(*, game: UmaGame | None = None, seed: int | None = None) -> base.PlayRe
         HumanBot(),
         game=game,
         seed=seed,
-        verbose=False,
         catch_interrupt=True,
     )
     if not result.interrupted:

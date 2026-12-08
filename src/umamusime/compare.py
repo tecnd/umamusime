@@ -63,7 +63,7 @@ def main() -> None:
     print("Deck: " + ", ".join(card.name for card in UmaGame().cards) + "\n")
 
     random_result, random_scores, random_best = _best_of(
-        lambda index: random_bot.play(verbose=False, seed=_SEED + index)
+        lambda index: random_bot.play(seed=_SEED + index)
     )
     _report("Random", random_result, random_scores, random_best)
 
@@ -71,7 +71,7 @@ def main() -> None:
 
     def play_mcts(index: int) -> PlayResult:
         started = time.perf_counter()
-        result = mcts.play(verbose=False, seed=_SEED + index)
+        result = mcts.play(seed=_SEED + index)
         if index == 0:
             mcts_run_s.append(time.perf_counter() - started)
         return result
@@ -80,10 +80,10 @@ def main() -> None:
     print(f"MCTS one run: {mcts_run_s[0]:.1f}s")
     _report("MCTS", mcts_result, mcts_scores, mcts_best)
 
-    train_s = dqn.train(verbose=False)
+    train_s = dqn.train()
     print(f"DQN train time: {train_s:.1f}s")
     dqn_result, dqn_scores, dqn_best = _best_of(
-        lambda index: dqn.play(verbose=False, seed=_SEED + index)
+        lambda index: dqn.play(seed=_SEED + index)
     )
     _report("DQN", dqn_result, dqn_scores, dqn_best)
 

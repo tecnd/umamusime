@@ -33,7 +33,6 @@ def play(
     *,
     game: UmaGame | None = None,
     seed: int | None = None,
-    verbose: bool = False,
     catch_interrupt: bool = False,
 ) -> PlayResult:
     game = game or UmaGame()
@@ -52,12 +51,8 @@ def play(
                     f"Illegal action {action}; legal: {state.legal_actions()}"
                 )
             actions.append(action)
-            if verbose:
-                print(state.action_to_string(0, action))
             state.apply_action(action)
             advance_chance(state, env_rng)
-            if verbose:
-                print(state)
     except KeyboardInterrupt:
         if not catch_interrupt:
             raise
@@ -66,6 +61,15 @@ def play(
         print(f"Returns so far: {state.returns()}")
         return PlayResult(state=state, actions=tuple(actions), interrupted=True)
 
-    if verbose:
-        print(f"Returns: {state.returns()}")
     return PlayResult(state=state, actions=tuple(actions))
+
+
+def print_result(result: PlayResult) -> None:
+    """Print a finished career's actions, final state, and returns."""
+    state = result.state
+    print(
+        "Actions: "
+        + ", ".join(state.action_to_string(0, action) for action in result.actions)
+    )
+    print(state)
+    print(f"Returns: {state.returns()}")
