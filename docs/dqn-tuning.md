@@ -468,8 +468,13 @@ seeds 42–44, default training seed 42):
 | Method | Runs | Best | Time |
 | --- | --- | --- | --- |
 | Random | 954.2, 636.8, 1026.8 | 1026.8, Spring Stakes soft fail | instant |
-| MCTS | 5959.7, 4441.9, 2902.7 | 5959.7, URA Finale Finals soft fail | 49.5 s for one game |
-| DQN | 7430.7, 6409.4, 7274.9 | 7430.7, finished, no training fails | 249.2 s training |
+| MCTS | 5959.7, 4441.9, 2902.7 | 5959.7, URA Finale Finals soft fail | 60.0 s for one game |
+| DQN | 7211.5, 7182.3, 6859.5 | 7211.5, finished, no training fails | 365.6 s training |
+
+This run was on a slower machine than the tuning runs (on the
+tuning machine MCTS took 49.5 s for one game and DQN 249.2 s to
+train, with DQN runs 7430.7, 6409.4, 7274.9 before the `predict`
+change). Times are not comparable across the two.
 
 Three careers are far too few to compare methods; the paired
 200-career results above are the evidence for the settings.
