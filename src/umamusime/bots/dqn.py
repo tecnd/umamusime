@@ -15,12 +15,9 @@ from ..state import UmaState
 from . import base
 
 _CHECKPOINT = pathlib.Path("dqn_checkpoint.pt")
-# Agent steps between greedy evaluation log lines during training.
-_EVAL_EVERY_STEPS = 34_000
-# Greedy evaluation careers use fixed seeds on a separate career runner so
-# logging never perturbs the training chance stream.
+# Default first seed for evaluate(); careers there run on their own career
+# runner, so they never perturb the training chance stream.
 _EVAL_SEED = 1000
-_LOG_EVAL_CAREERS = 10
 
 
 @dataclasses.dataclass(frozen=True)
@@ -147,7 +144,7 @@ def evaluate(
     scores: list[float] = []
     finished = 0
     for seed in chosen:
-        result = base.play(bot, game=game, seed=seed, verbose=False)
+        result = base.play(bot, game=game, seed=seed)
         scores.append(result.state.returns()[0])
         finished += not result.state.ended_by_race_fail()
     return EvalResult(
@@ -182,8 +179,6 @@ def _train(
     env: rl_environment.Environment,
     agent: dqn.DQN,
     config: DQNConfig = CONFIG,
-    *,
-    log: bool,
 ) -> int | None:
     """Train until the step budget. Return the step of the restored snapshot.
 
@@ -191,8 +186,6 @@ def _train(
     """
     env.seed(config.seed)
     eval_game: UmaGame = env.game
-    episode = 0
-    next_log_step = _EVAL_EVERY_STEPS
     snapshot_seeds: tuple[int, ...] = ()
     next_snapshot = config.epsilon_decay_duration
     best_mean: float | None = None
@@ -210,15 +203,6 @@ def _train(
             agent_output = agent.step(time_step)
             time_step = env.step([agent_output.action])
         agent.step(time_step)
-        episode += 1
-        if log and agent.step_counter >= next_log_step:
-            result = evaluate(agent, careers=_LOG_EVAL_CAREERS, game=eval_game)
-            print(
-                f"Episode {episode}, step {agent.step_counter}, "
-                f"loss {agent.loss}, greedy {result}"
-            )
-            while next_log_step <= agent.step_counter:
-                next_log_step += _EVAL_EVERY_STEPS
         if (
             snapshot_seeds
             and agent.step_counter >= config.epsilon_decay_duration
@@ -233,16 +217,11 @@ def _train(
                 next_snapshot += config.snapshot_eval_every_steps
     if best_weights is not None:
         _restore_snapshot(agent, best_weights)
-        if log:
-            print(
-                f"Restored snapshot from step {best_step}, held-out mean {best_mean:.0f}"
-            )
     return best_step
 
 
 def train(
     *,
-    verbose: bool = True,
     checkpoint: pathlib.Path = _CHECKPOINT,
     config: DQNConfig = CONFIG,
     game: UmaGame | None = None,
@@ -250,17 +229,14 @@ def train(
     """Train a new agent from scratch, overwrite the checkpoint, return seconds."""
     env, agent = _make_env_and_agent(config, game=game)
     started = time.perf_counter()
-    _train(env, agent, config, log=verbose)
+    _train(env, agent, config)
     elapsed = time.perf_counter() - started
     _save(agent, checkpoint)
-    if verbose:
-        print(f"Trained {checkpoint} in {elapsed:.1f}s")
     return elapsed
 
 
 def play(
     *,
-    verbose: bool = True,
     checkpoint: pathlib.Path = _CHECKPOINT,
     seed: int | None = None,
     retrain: bool = False,
@@ -275,20 +251,20 @@ def play(
     game = game or UmaGame()
     env, agent = _make_env_and_agent(config, game=game)
     if retrain or not checkpoint.exists():
-        _train(env, agent, config, log=verbose)
+        _train(env, agent, config)
         _save(agent, checkpoint)
-        if verbose:
-            print(f"Saved {checkpoint}")
     else:
         agent.load(checkpoint)
-        if verbose:
-            print(f"Loaded {checkpoint}, skipping training")
-
-    return base.play(DQNBot(agent), game=game, seed=seed, verbose=verbose)
+    return base.play(DQNBot(agent), game=game, seed=seed)
 
 
 def main() -> None:
-    play(verbose=True)
+    if _CHECKPOINT.exists():
+        print(f"Loading {_CHECKPOINT}")
+    else:
+        print(f"Training {_CHECKPOINT}...")
+        print(f"Trained in {train():.1f}s")
+    base.print_result(play())
 
 
 if __name__ == "__main__":
