@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pyspiel
@@ -62,6 +62,22 @@ class CardState(NamedTuple):
     placement: int = PLACEMENT_AWAY
 
 
+class FuturePlacements:
+    """Pre-rolled placements for planning: one tuple of six outcomes per turn.
+
+    Shared by reference between clones (deepcopy returns self), so a search
+    that clones thousands of states does not copy 78 tuples each time.
+    """
+
+    __slots__ = ("by_turn",)
+
+    def __init__(self, by_turn: Iterable[Iterable[int]]) -> None:
+        self.by_turn = tuple(tuple(turn) for turn in by_turn)
+
+    def __deepcopy__(self, memo: dict) -> FuturePlacements:
+        return self
+
+
 class UmaState(pyspiel.State):
     def __init__(
         self, game: UmaGame, state: pyspiel.StateStruct | JsonDict | None = None
@@ -94,6 +110,9 @@ class UmaState(pyspiel.State):
         self._last_training_failed = False
         # (turn, action) for each failed training in this career.
         self._training_failures: list[tuple[int, int]] = []
+        # Planning only: when set, later turns take these placements instead
+        # of asking for placement chance nodes.
+        self._future_placements: FuturePlacements | None = None
         self._start_current_turn()
         # Turn-0 event score is part of the opening total, not a step reward.
         self._last_reward = 0.0
@@ -125,6 +144,15 @@ class UmaState(pyspiel.State):
     @property
     def card_states(self) -> tuple[CardState, ...]:
         return self._card_states
+
+    def with_future_placements(self, future: FuturePlacements) -> UmaState:
+        """A clone whose later turns use `future` instead of placement chance.
+
+        The current turn keeps whatever placements it already has.
+        """
+        clone = self.clone()
+        clone._future_placements = future
+        return clone
 
     def current_player(self):
         if self.is_terminal():
@@ -350,6 +378,14 @@ class UmaState(pyspiel.State):
             CardState(card_state.friendship, PLACEMENT_AWAY)
             for card_state in self._card_states
         )
+        if self._future_placements is not None:
+            placements = self._future_placements.by_turn[self._turn]
+            self._card_states = tuple(
+                CardState(card_state.friendship, placement)
+                for card_state, placement in zip(self._card_states, placements)
+            )
+            self._phase = Phase.DECISION
+            return
         self._placement_index = 0
         self._phase = Phase.PLACEMENT
 

@@ -2,9 +2,10 @@ import numpy as np
 import pyspiel
 from open_spiel.python.algorithms import mcts as openspiel_mcts
 
+from ..calendar import MAX_TURNS
 from ..game import TERMINAL_GAME_TYPE, UmaGame
 from ..rng import split_rngs
-from ..state import UmaState
+from ..state import FuturePlacements, UmaState
 from . import base
 
 # Full-career random rollouts, uct_c=200, 100 simulations, and 15 rollouts:
@@ -62,6 +63,20 @@ class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
         return [total / self.n_rollouts]
 
 
+def sample_future_placements(
+    game: UmaGame, random_state: np.random.RandomState
+) -> FuturePlacements:
+    """Roll every card's placement for every turn of a career, independently."""
+    draws = random_state.random_sample((MAX_TURNS, len(game.cards)))
+    columns = []
+    for card_index, outcomes in enumerate(game.placement_outcomes):
+        cumulative = np.cumsum([probability for _, probability in outcomes])
+        picks = np.searchsorted(cumulative, draws[:, card_index], side="right")
+        picks = np.minimum(picks, len(outcomes) - 1)
+        columns.append([outcomes[pick][0] for pick in picks])
+    return FuturePlacements(zip(*columns))
+
+
 class MCTSBot:
     """MCTS player implementing the Umamusime Bot protocol."""
 
@@ -72,7 +87,15 @@ class MCTSBot:
         max_simulations: int = MAX_SIMULATIONS,
         n_rollouts: int = N_ROLLOUTS,
         random_state: np.random.RandomState | None = None,
+        determinize: bool = False,
     ) -> None:
+        """`determinize` searches each decision on one freshly sampled future.
+
+        Later turns' placements are pre-rolled from the search RNG, so the
+        tree only branches on actions and fail rolls. The current turn's
+        placements are the real ones.
+        """
+        self._determinize = determinize
         self._uct_c = uct_c
         self._max_simulations = max_simulations
         self._n_rollouts = n_rollouts
@@ -98,7 +121,11 @@ class MCTSBot:
         return self._bot
 
     def predict(self, state: UmaState) -> int:
-        return int(self._get_bot(state).step(state))
+        bot = self._get_bot(state)
+        if self._determinize:
+            future = sample_future_placements(state.get_game(), self._random_state)
+            state = state.with_future_placements(future)
+        return int(bot.step(state))
 
 
 def play(
