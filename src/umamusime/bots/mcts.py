@@ -2,10 +2,9 @@ import numpy as np
 import pyspiel
 from open_spiel.python.algorithms import mcts as openspiel_mcts
 
-from ..calendar import MAX_TURNS
 from ..game import TERMINAL_GAME_TYPE, UmaGame
 from ..rng import split_rngs
-from ..state import FuturePlacements, UmaState
+from ..state import UmaState
 from . import base
 
 # Full-career random rollouts, uct_c=200, 100 simulations, and 15 rollouts:
@@ -63,20 +62,6 @@ class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
         return [total / self.n_rollouts]
 
 
-def sample_future_placements(
-    game: UmaGame, random_state: np.random.RandomState
-) -> FuturePlacements:
-    """Roll every card's placement for every turn of a career, independently."""
-    draws = random_state.random_sample((MAX_TURNS, len(game.cards)))
-    columns = []
-    for card_index, outcomes in enumerate(game.placement_outcomes):
-        cumulative = np.cumsum([probability for _, probability in outcomes])
-        picks = np.searchsorted(cumulative, draws[:, card_index], side="right")
-        picks = np.minimum(picks, len(outcomes) - 1)
-        columns.append([outcomes[pick][0] for pick in picks])
-    return FuturePlacements(zip(*columns))
-
-
 class MCTSBot:
     """MCTS player implementing the Umamusime Bot protocol."""
 
@@ -87,19 +72,7 @@ class MCTSBot:
         max_simulations: int = MAX_SIMULATIONS,
         n_rollouts: int = N_ROLLOUTS,
         random_state: np.random.RandomState | None = None,
-        determinize: bool = False,
-        n_futures: int = 1,
     ) -> None:
-        """`determinize` searches each decision on one freshly sampled future.
-
-        Later turns' placements are pre-rolled from the search RNG, so the
-        tree only branches on actions and fail rolls. The current turn's
-        placements are the real ones.
-        """
-        if n_futures < 1 or (n_futures > 1 and not determinize):
-            raise ValueError("n_futures > 1 needs determinize=True")
-        self._determinize = determinize
-        self._n_futures = n_futures
         self._uct_c = uct_c
         self._max_simulations = max_simulations
         self._n_rollouts = n_rollouts
@@ -117,7 +90,7 @@ class MCTSBot:
             self._bot = openspiel_mcts.MCTSBot(
                 _TerminalView(game),
                 uct_c=self._uct_c,
-                max_simulations=self._max_simulations // self._n_futures,
+                max_simulations=self._max_simulations,
                 evaluator=self._evaluator,
                 random_state=self._random_state,
             )
@@ -125,25 +98,7 @@ class MCTSBot:
         return self._bot
 
     def predict(self, state: UmaState) -> int:
-        bot = self._get_bot(state)
-        if not self._determinize:
-            return int(bot.step(state))
-        game = state.get_game()
-        if self._n_futures == 1:
-            future = sample_future_placements(game, self._random_state)
-            return int(bot.step(state.with_future_placements(future)))
-        # Several futures: split the simulations, then pool root visits.
-        visits: dict[int, int] = {}
-        rewards: dict[int, float] = {}
-        for _ in range(self._n_futures):
-            future = sample_future_placements(game, self._random_state)
-            root = bot.mcts_search(state.with_future_placements(future))
-            for child in root.children:
-                visits[child.action] = visits.get(child.action, 0) + child.explore_count
-                rewards[child.action] = (
-                    rewards.get(child.action, 0.0) + child.total_reward
-                )
-        return max(visits, key=lambda action: (visits[action], rewards[action]))
+        return int(self._get_bot(state).step(state))
 
 
 def play(
