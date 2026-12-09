@@ -88,6 +88,7 @@ class MCTSBot:
         n_rollouts: int = N_ROLLOUTS,
         random_state: np.random.RandomState | None = None,
         determinize: bool = False,
+        n_futures: int = 1,
     ) -> None:
         """`determinize` searches each decision on one freshly sampled future.
 
@@ -95,7 +96,10 @@ class MCTSBot:
         tree only branches on actions and fail rolls. The current turn's
         placements are the real ones.
         """
+        if n_futures < 1 or (n_futures > 1 and not determinize):
+            raise ValueError("n_futures > 1 needs determinize=True")
         self._determinize = determinize
+        self._n_futures = n_futures
         self._uct_c = uct_c
         self._max_simulations = max_simulations
         self._n_rollouts = n_rollouts
@@ -113,7 +117,7 @@ class MCTSBot:
             self._bot = openspiel_mcts.MCTSBot(
                 _TerminalView(game),
                 uct_c=self._uct_c,
-                max_simulations=self._max_simulations,
+                max_simulations=self._max_simulations // self._n_futures,
                 evaluator=self._evaluator,
                 random_state=self._random_state,
             )
@@ -122,10 +126,24 @@ class MCTSBot:
 
     def predict(self, state: UmaState) -> int:
         bot = self._get_bot(state)
-        if self._determinize:
-            future = sample_future_placements(state.get_game(), self._random_state)
-            state = state.with_future_placements(future)
-        return int(bot.step(state))
+        if not self._determinize:
+            return int(bot.step(state))
+        game = state.get_game()
+        if self._n_futures == 1:
+            future = sample_future_placements(game, self._random_state)
+            return int(bot.step(state.with_future_placements(future)))
+        # Several futures: split the simulations, then pool root visits.
+        visits: dict[int, int] = {}
+        rewards: dict[int, float] = {}
+        for _ in range(self._n_futures):
+            future = sample_future_placements(game, self._random_state)
+            root = bot.mcts_search(state.with_future_placements(future))
+            for child in root.children:
+                visits[child.action] = visits.get(child.action, 0) + child.explore_count
+                rewards[child.action] = (
+                    rewards.get(child.action, 0.0) + child.total_reward
+                )
+        return max(visits, key=lambda action: (visits[action], rewards[action]))
 
 
 def play(
