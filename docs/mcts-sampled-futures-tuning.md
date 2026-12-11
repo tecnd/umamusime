@@ -71,17 +71,3 @@ of the career and reusing it was slightly worse than resampling.
   between siblings, so the best value may differ.
 - Budgets above about 50 s per game.
 - A rollout policy that is not uniform.
-
-## Reproducing a game
-
-```python
-from umamusime.bots import base, mcts_sampled_futures
-from umamusime.rng import split_rngs
-
-bot = mcts_sampled_futures.SampledFuturesMCTSBot(
-    random_state=split_rngs(seed).bot_rng,
-)
-result = base.play(bot, seed=seed)
-```
-
-`mcts_sampled_futures.play(seed=seed)` does the same.
