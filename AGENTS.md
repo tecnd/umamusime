@@ -2,7 +2,7 @@
 
 ## Project
 
-Umamusime is a Python 3.11/OpenSpiel implementation of a simplified, single-player Umamusume career. The project uses `uv` for Python, dependency, environment, and command management. `docs/rules.md` is the detailed gameplay specification; keep it synchronized with behavior changes. `docs/mcts-tuning.md` records how the shipped MCTS parameters were chosen, and `docs/dqn-tuning.md` does the same for the DQN observation and hyperparameters.
+Umamusime is a Python 3.11/OpenSpiel implementation of a simplified, single-player Umamusume career. The project uses `uv` for Python, dependency, environment, and command management. `docs/rules.md` is the detailed gameplay specification; keep it synchronized with behavior changes. `docs/mcts-tuning.md` records how the shipped MCTS parameters were chosen, `docs/mcts-sampled-futures-tuning.md` does the same for the sampled-futures MCTS bot, and `docs/dqn-tuning.md` does the same for the DQN observation and hyperparameters.
 
 ## Setup and checks
 
@@ -13,13 +13,14 @@ uv run ty check
 uv run python -c "from umamusime.game import UmaGame; print(UmaGame().new_initial_state())"
 ```
 
-There is currently no automated test suite. Run Ruff, ty, and a focused smoke command for changed behavior. `uv run python -m umamusime.compare` is the full Random/MCTS/DQN benchmark; it is slow, always retrains DQN, and overwrites the ignored `dqn_checkpoint.pt`.
+There is currently no automated test suite. Run Ruff, ty, and a focused smoke command for changed behavior. `uv run python -m umamusime.compare` is the full Random/MCTS/sampled-futures MCTS/DQN benchmark; it is slow, always retrains DQN, and overwrites the ignored `dqn_checkpoint.pt`.
 
 Useful entry points:
 
 - `uv run umamusime` — interactive human game.
 - `uv run python -m umamusime.bots.random_bot` — random baseline.
 - `uv run python -m umamusime.bots.mcts` — benchmark MCTS.
+- `uv run python -m umamusime.bots.mcts_sampled_futures` — benchmark MCTS searched on one sampled placement future per decision.
 - `uv run python -m umamusime.bots.dqn` — load or create a DQN checkpoint (about 4 minutes to train, under a 5-minute budget). Delete `dqn_checkpoint.pt` after changing the observation size or network shape, since `load` will not match the old weights.
 
 ## Code map
@@ -30,8 +31,8 @@ Useful entry points:
 - `src/umamusime/actions.py` defines shared action/stat indices; tuple ordering is `speed, stamina, power, guts, wit, skill_points`.
 - `src/umamusime/observer.py` builds the normalized RL observation (115 floats, layout in `docs/dqn-tuning.md`).
 - `src/umamusime/bots/base.py` defines the `Bot` protocol (`predict(state)`), `PlayResult`, `advance_chance()`, and the shared career runner `play()` (re-exported from `umamusime.bots`).
-- `src/umamusime/bots/` contains human, random, MCTS, and DQN players built on `base.play()`; `compare.py` benchmarks selected bots on paired career seeds.
-- `docs/rules.md` is the gameplay specification; `docs/mcts-tuning.md` and `docs/dqn-tuning.md` explain the shipped MCTS and DQN parameters.
+- `src/umamusime/bots/` contains human, random, MCTS, sampled-futures MCTS, and DQN players built on `base.play()`; `compare.py` benchmarks selected bots on paired career seeds.
+- `docs/rules.md` is the gameplay specification; `docs/mcts-tuning.md`, `docs/mcts-sampled-futures-tuning.md`, and `docs/dqn-tuning.md` explain the shipped MCTS, sampled-futures MCTS, and DQN parameters.
 - `typings/pyspiel.pyi` supplies local OpenSpiel types for ty and is excluded as project source.
 
 ## Conventions and pitfalls
@@ -40,6 +41,7 @@ Useful entry points:
 - Pass the support deck and race schedule as `UmaGame(cards=..., races=...)` sequences of `SupportCard` and `CareerRace`. OpenSpiel's parameter map only accepts primitive values, so those objects stay off the registered specification. Custom decks and schedules do not survive OpenSpiel game-string, pickle, or `serialize_game_and_state` round trips, and an unpickled `UmaGame` is unusable; nothing in the project relies on those paths.
 - Keep stat/action tuple indices aligned through the constants in `actions.py`; skill points are the sixth stat but have no facility or growth parameter.
 - MCTS wraps the game in `_TerminalView` to pass OpenSpiel's terminal-reward check, and the game's per-turn reward model is required by DQN.
+- `UmaState.with_future_placements(FuturePlacements)` returns a planning clone whose later turns take pre-rolled placements instead of placement chance nodes; only the sampled-futures MCTS bot uses it. Real careers never set it, so the six placement chance nodes per turn are unchanged. `FuturePlacements` is shared between clones by reference so deep copies stay cheap.
 - Each bot module under `src/umamusime/bots/` should define two things: a class implementing the `Bot` protocol (`predict(state: UmaState) -> int`) and a `play()` function that optionally accepts a `seed` and delegates running a career to `base.play()`.
 - Seed NumPy/OpenSpiel paths when reproducibility matters. Split each play
   seed with `SeedSequence.spawn(2)` into separate career and bot/search

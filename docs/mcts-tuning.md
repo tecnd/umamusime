@@ -57,6 +57,11 @@ over that cap. Because that budget was rejected, `uct_c` at 500
 simulations and rollout speedups were not pursued. Doing better would
 need a rollout policy that can see the race gates. That was out of scope.
 
+A separate bot, `bots/mcts_sampled_futures.py`, takes a different route:
+it searches on one sampled future of placements, which removes the
+placement chance nodes from the tree. See
+`docs/mcts-sampled-futures-tuning.md`.
+
 `±` below is a standard error. For a mean it is the sample standard
 deviation divided by sqrt(n). For a paired difference it is that quantity
 on the per-seed differences. For the gap between the two pass-Kikuka

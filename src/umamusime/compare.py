@@ -1,7 +1,7 @@
 import time
 from collections.abc import Callable
 
-from .bots import PlayResult, dqn, mcts, random_bot
+from .bots import PlayResult, dqn, mcts, mcts_sampled_futures, random_bot
 from .calendar import calendar_label
 from .game import UmaGame
 from .state import UmaState
@@ -59,6 +59,21 @@ def _report(
     print()
 
 
+def _report_timed(name: str, play_bot: Callable[..., PlayResult]) -> None:
+    first_run_s: list[float] = []
+
+    def play_one(index: int) -> PlayResult:
+        started = time.perf_counter()
+        result = play_bot(seed=_SEED + index)
+        if index == 0:
+            first_run_s.append(time.perf_counter() - started)
+        return result
+
+    result, scores, best_index = _best_of(play_one)
+    print(f"{name} one run: {first_run_s[0]:.1f}s")
+    _report(name, result, scores, best_index)
+
+
 def main() -> None:
     print("Deck: " + ", ".join(card.name for card in UmaGame().cards) + "\n")
 
@@ -67,18 +82,11 @@ def main() -> None:
     )
     _report("Random", random_result, random_scores, random_best)
 
-    mcts_run_s: list[float] = []
-
-    def play_mcts(index: int) -> PlayResult:
-        started = time.perf_counter()
-        result = mcts.play(seed=_SEED + index)
-        if index == 0:
-            mcts_run_s.append(time.perf_counter() - started)
-        return result
-
-    mcts_result, mcts_scores, mcts_best = _best_of(play_mcts)
-    print(f"MCTS one run: {mcts_run_s[0]:.1f}s")
-    _report("MCTS", mcts_result, mcts_scores, mcts_best)
+    for name, play_bot in (
+        ("MCTS", mcts.play),
+        ("MCTS (sampled futures)", mcts_sampled_futures.play),
+    ):
+        _report_timed(name, play_bot)
 
     train_s = dqn.train()
     print(f"DQN train time: {train_s:.1f}s")
