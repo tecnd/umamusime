@@ -3,7 +3,7 @@ import pyspiel
 from open_spiel.python.algorithms import mcts as openspiel_mcts
 
 from ..game import TERMINAL_GAME_TYPE, UmaGame
-from ..rng import split_rngs
+from ..rng import sample_outcome, split_rngs
 from ..state import UmaState
 from . import base
 
@@ -36,9 +36,9 @@ class _TerminalView:
 class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
     """Random rollouts to a terminal state, without numpy's `choice(p=...)`.
 
-    `choice` validates the distribution on every call, which costs ~5us per
-    chance node against ~0.3us for a cumulative sum. With eight chance nodes a
-    turn that dominates the search. The rollout policy is unchanged.
+    Chance nodes use `sample_outcome`, which skips `choice`'s per-call
+    validation. With eight chance nodes a turn that cost dominates the
+    search. The rollout policy is unchanged.
     """
 
     def evaluate(self, state):
@@ -48,12 +48,9 @@ class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
             working_state = state.clone()
             while not working_state.is_terminal():
                 if working_state.is_chance_node():
-                    threshold = random_sample()
-                    cumulative = 0.0
-                    for action, probability in working_state.chance_outcomes():
-                        cumulative += probability
-                        if threshold < cumulative:
-                            break
+                    action = sample_outcome(
+                        working_state.chance_outcomes(), self._random_state
+                    )
                 else:
                     legal_actions = working_state.legal_actions()
                     action = legal_actions[int(random_sample() * len(legal_actions))]

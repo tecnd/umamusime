@@ -13,7 +13,7 @@ from open_spiel.python.algorithms import mcts as openspiel_mcts
 
 from ..calendar import MAX_TURNS
 from ..game import UmaGame
-from ..rng import split_rngs
+from ..rng import sample_outcome, split_rngs
 from ..state import FuturePlacements, UmaState
 from . import base
 from .mcts import FastRolloutEvaluator, _TerminalView
@@ -31,14 +31,10 @@ def sample_future_placements(
     game: UmaGame, random_state: np.random.RandomState
 ) -> FuturePlacements:
     """Roll every card's placement for every turn of a career, independently."""
-    draws = random_state.random_sample((MAX_TURNS, len(game.cards)))
-    columns = []
-    for card_index, outcomes in enumerate(game.placement_outcomes):
-        cumulative = np.cumsum([probability for _, probability in outcomes])
-        picks = np.searchsorted(cumulative, draws[:, card_index], side="right")
-        picks = np.minimum(picks, len(outcomes) - 1)
-        columns.append([outcomes[pick][0] for pick in picks])
-    return FuturePlacements(zip(*columns))
+    return FuturePlacements(
+        [sample_outcome(outcomes, random_state) for outcomes in game.placement_outcomes]
+        for _ in range(MAX_TURNS)
+    )
 
 
 class SampledFuturesMCTSBot:
