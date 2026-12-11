@@ -15,6 +15,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
     "ruff>=0.14",
     "ty>=0.0.10",
 ]
@@ -34,3 +35,6 @@ exclude = ["typings"]
 
 [tool.ty.src]
 exclude = ["typings"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
