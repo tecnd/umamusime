@@ -10,10 +10,11 @@ Umamusime is a Python 3.11/OpenSpiel implementation of a simplified, single-play
 uv sync
 uv run ruff check src
 uv run ty check
+uv run pytest
 uv run python -c "from umamusime.game import UmaGame; print(UmaGame().new_initial_state())"
 ```
 
-There is currently no automated test suite. Run Ruff, ty, and a focused smoke command for changed behavior. `uv run python -m umamusime.compare` is the full Random/MCTS/sampled-futures MCTS/DQN benchmark; it is slow, always retrains DQN, and overwrites the ignored `dqn_checkpoint.pt`.
+Tests live in `tests/` and run with `uv run pytest`; the `Tests` GitHub workflow (`.github/workflows/tests.yml`) runs them on pushes to `master` and on pull requests. Coverage is minimal, so also run Ruff, ty, and a focused smoke command for changed behavior. `uv run python -m umamusime.compare` is the full Random/MCTS/sampled-futures MCTS/DQN benchmark; it is slow, always retrains DQN, and overwrites the ignored `dqn_checkpoint.pt`.
 
 Useful entry points:
 
