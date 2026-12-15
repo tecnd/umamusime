@@ -96,7 +96,6 @@ class StateSnapshot:
     # One per support card slot, in deck order; placement is a training
     # action index, or PLACEMENT_AWAY.
     cards: tuple[CardState, ...]
-    last_training_failed: bool = False
 
     def to_dict(self) -> JsonDict:
         return {
@@ -105,7 +104,6 @@ class StateSnapshot:
             "energy": self.energy,
             "facility_uses": list(self.facility_uses),
             "cards": [card._asdict() for card in self.cards],
-            "last_training_failed": self.last_training_failed,
         }
 
     @classmethod
@@ -119,7 +117,6 @@ class StateSnapshot:
                 CardState(int(card["friendship"]), int(card["placement"]))
                 for card in data["cards"]
             ),
-            last_training_failed=bool(data.get("last_training_failed", False)),
         )
 
 
@@ -214,7 +211,7 @@ class UmaState(pyspiel.State):
         state._phase = Phase.DECISION
         state._pending_action = None
         state._failed_race = None
-        state._last_training_failed = snapshot.last_training_failed
+        state._last_training_failed = False
         state._training_failures = []
         state._future_placements = None
         # Same total a played career reaches: the opening score of the five
@@ -234,7 +231,6 @@ class UmaState(pyspiel.State):
             energy=self._energy,
             facility_uses=self._facility_uses,
             cards=self._card_states,
-            last_training_failed=self._last_training_failed,
         )
 
     def with_future_placements(self, future: FuturePlacements) -> UmaState:
