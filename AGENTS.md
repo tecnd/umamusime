@@ -31,7 +31,7 @@ Useful entry points:
 - `src/umamusime/training.py`, `cards.py`, `scoring.py`, and `calendar.py` hold game data and pure calculations.
 - `src/umamusime/actions.py` defines shared action/stat indices; tuple ordering is `speed, stamina, power, guts, wit, skill_points`.
 - `src/umamusime/observer.py` builds the normalized RL observation (115 floats, layout in `docs/dqn-tuning.md`).
-- `src/umamusime/bots/base.py` defines the `Bot` protocol (`predict(state)`), `PlayResult`, `advance_chance()`, and the shared career runner `play()` (re-exported from `umamusime.bots`).
+- `src/umamusime/bots/base.py` defines the `Bot` protocol (`predict(state)` and `explain(state)`), `Explanation`, `PlayResult`, `advance_chance()`, and the shared career runner `play()` (re-exported from `umamusime.bots`).
 - `src/umamusime/bots/` contains human, random, MCTS, sampled-futures MCTS, and DQN players built on `base.play()`; `compare.py` benchmarks selected bots on paired career seeds.
 - `docs/rules.md` is the gameplay specification; `docs/mcts-tuning.md`, `docs/mcts-sampled-futures-tuning.md`, and `docs/dqn-tuning.md` explain the shipped MCTS, sampled-futures MCTS, and DQN parameters.
 - `typings/pyspiel.pyi` supplies local OpenSpiel types for ty and is excluded as project source.
@@ -42,8 +42,9 @@ Useful entry points:
 - Pass the support deck and race schedule as `UmaGame(cards=..., races=...)` sequences of `SupportCard` and `CareerRace`. OpenSpiel's parameter map only accepts primitive values, so those objects stay off the registered specification. Custom decks and schedules do not survive OpenSpiel game-string, pickle, or `serialize_game_and_state` round trips, and an unpickled `UmaGame` is unusable; nothing in the project relies on those paths.
 - Keep stat/action tuple indices aligned through the constants in `actions.py`; skill points are the sixth stat but have no facility or growth parameter.
 - MCTS wraps the game in `_TerminalView` to pass OpenSpiel's terminal-reward check, and the game's per-turn reward model is required by DQN.
+- `UmaState.from_snapshot(game, StateSnapshot)` builds a DECISION-phase state from hand-entered values (turn, stats, energy, facility use counts, card friendship/placement, previous-training-failed) without running turn-start effects; the score is derived from the stats. `to_snapshot()` and `StateSnapshot.to_dict()/from_dict()` round-trip it through JSON. It makes no validity checks.
 - `UmaState.with_future_placements(FuturePlacements)` returns a planning clone whose later turns take pre-rolled placements instead of placement chance nodes; only the sampled-futures MCTS bot uses it. Real careers never set it, so the six placement chance nodes per turn are unchanged. `FuturePlacements` is shared between clones by reference so deep copies stay cheap.
-- Each bot module under `src/umamusime/bots/` should define two things: a class implementing the `Bot` protocol (`predict(state: UmaState) -> int`) and a `play()` function that optionally accepts a `seed` and delegates running a career to `base.play()`.
+- Each bot module under `src/umamusime/bots/` should define two things: a class implementing the `Bot` protocol (`predict(state: UmaState) -> int`, and `explain(state) -> Explanation` returning the chosen action plus per-action metrics such as MCTS visits/values or DQN Q-values; `predict` returns `explain(state).action`) and a `play()` function that optionally accepts a `seed` and delegates running a career to `base.play()`.
 - Seed NumPy/OpenSpiel paths when reproducibility matters. Split each play
   seed with `SeedSequence.spawn(2)` into separate career and bot/search
   `RandomState`s (`rng.split_rngs`) so decision randomness does not reshuffle

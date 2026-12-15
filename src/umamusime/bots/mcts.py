@@ -95,7 +95,11 @@ class MCTSBot:
         return self._bot
 
     def predict(self, state: UmaState) -> int:
-        return int(self._get_bot(state).step(state))
+        return self.explain(state).action
+
+    def explain(self, state: UmaState) -> base.Explanation:
+        # Same search and choice as MCTSBot.step, keeping the root.
+        return base.explain_search(self._get_bot(state).mcts_search(state))
 
 
 def play(

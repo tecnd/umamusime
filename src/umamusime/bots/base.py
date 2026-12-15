@@ -1,17 +1,53 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
 from typing import Protocol
 
 import numpy as np
+from open_spiel.python.algorithms import mcts as openspiel_mcts
 
 from ..game import UmaGame
 from ..rng import split_rngs
 from ..state import UmaState
 
 
+@dataclasses.dataclass(frozen=True)
+class Explanation:
+    """A bot's chosen action plus the per-action numbers behind it.
+
+    `values` maps a metric name (e.g. "visits", "value", "q") to that
+    metric for each action it covers.
+    """
+
+    action: int
+    values: Mapping[str, Mapping[int, float]] = dataclasses.field(default_factory=dict)
+
+
 class Bot(Protocol):
     def predict(self, state: UmaState) -> int: ...
+
+    def explain(self, state: UmaState) -> Explanation: ...
+
+
+def explain_search(root: openspiel_mcts.SearchNode) -> Explanation:
+    """Explanation of an OpenSpiel MCTS root: visit counts and mean values.
+
+    Picks the same action as MCTSBot.step, which takes root.best_child().
+    """
+    return Explanation(
+        action=int(root.best_child().action),
+        values={
+            "visits": {
+                int(child.action): float(child.explore_count) for child in root.children
+            },
+            "value": {
+                int(child.action): child.total_reward / child.explore_count
+                for child in root.children
+                if child.explore_count
+            },
+        },
+    )
 
 
 @dataclasses.dataclass(frozen=True)

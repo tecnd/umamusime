@@ -72,9 +72,13 @@ class SampledFuturesMCTSBot:
         return self._bot
 
     def predict(self, state: UmaState) -> int:
+        return self.explain(state).action
+
+    def explain(self, state: UmaState) -> base.Explanation:
         bot = self._get_bot(state)
         future = sample_future_placements(state.get_game(), self._random_state)
-        return int(bot.step(state.with_future_placements(future)))
+        root = bot.mcts_search(state.with_future_placements(future))
+        return base.explain_search(root)
 
 
 def play(

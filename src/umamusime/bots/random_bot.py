@@ -14,7 +14,10 @@ class RandomBot:
         self._bot = UniformRandomBot(0, rng or np.random.RandomState())
 
     def predict(self, state: UmaState) -> int:
-        return int(self._bot.step(state))
+        return self.explain(state).action
+
+    def explain(self, state: UmaState) -> base.Explanation:
+        return base.Explanation(action=int(self._bot.step(state)))
 
 
 def play(

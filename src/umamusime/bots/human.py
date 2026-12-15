@@ -15,6 +15,9 @@ class HumanBot:
         print(state)
         return int(self._bot.step(state))
 
+    def explain(self, state: UmaState) -> base.Explanation:
+        return base.Explanation(action=self.predict(state))
+
 
 def play(*, game: UmaGame | None = None, seed: int | None = None) -> base.PlayResult:
     result = base.play(
