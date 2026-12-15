@@ -9,8 +9,10 @@ authors = [
 requires-python = ">=3.11"
 dependencies = [
     "dm-tree>=0.1.10",
+    "fastapi>=0.168.1",
     "open-spiel[full]>=2.0.2",
     "tabulate>=0.10.0",
+    "uvicorn>=0.57.0",
 ]
 
 [dependency-groups]
@@ -23,6 +25,7 @@ dev = [
 [project.scripts]
 umamusime = "umamusime.bots.human:main"
 umamusime-sandbox = "umamusime.sandbox:main"
+umamusime-web = "umamusime.web:main"
 
 [tool.ty.environment]
 extra-paths = ["./typings"]

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umamusime sandbox</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #667085;
+    --line: #dfe3ea; --accent: #2f6fdf; --accent-soft: #e8f0fd; --error: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { margin: 0; font-size: 17px; }
+  main { display: grid; grid-template-columns: minmax(380px, 470px) 1fr; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  input[type=number], select, textarea {
+    font: inherit; color: var(--text); padding: 5px 7px; border: 1px solid var(--line);
+    border-radius: 5px; background: #fff; width: 100%;
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .grid { display: grid; gap: 8px; }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g5 { grid-template-columns: repeat(5, 1fr); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .cards td { padding: 4px 6px; }
+  .cards td:first-child { white-space: nowrap; }
+  .cards small { color: var(--muted); }
+  .cards input { width: 80px; }
+  .cards select { min-width: 110px; }
+  .bots { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .bots label { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }
+  .row { display: flex; gap: 8px; align-items: flex-end; }
+  button {
+    font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line);
+    background: #fff; color: var(--text); cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: progress; }
+  pre { margin: 0; font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; }
+  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .error { color: var(--error); white-space: pre-wrap; margin: 8px 0 0; }
+  .results td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .results th.num { text-align: right; }
+  .results td.pick { text-align: center; font-weight: 700; color: var(--accent); }
+  .results td.chosen { background: var(--accent-soft); }
+  .results th.bot { border-left: 2px solid var(--line); }
+  .results td.bot { border-left: 2px solid var(--line); }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 10px; }
+  .summary b { color: var(--accent); }
+  details summary { cursor: pointer; color: var(--muted); }
+  textarea { font: 12px ui-monospace, Menlo, Consolas, monospace; min-height: 160px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header><h1>Umamusime sandbox</h1></header>
+<main>
+  <div>
+    <section>
+      <h2>Bots</h2>
+      <div class="bots" id="bots"></div>
+      <p class="note" id="dqn-note"></p>
+      <div class="row" style="margin-top:10px">
+        <label style="flex:1">Search seed (blank = random)
+          <input type="number" id="seed" min="0" placeholder="random">
+        </label>
+        <button class="primary" id="run">Run</button>
+      </div>
+      <p class="error" id="error" hidden></p>
+    </section>
+
+    <section>
+      <h2>State</h2>
+      <div class="grid g3">
+        <label>Turn (0-based)<input type="number" id="turn" min="0"></label>
+        <label>Energy<input type="number" id="energy"></label>
+        <label>Skill points<input type="number" id="stat-5"></label>
+      </div>
+      <h2 style="margin-top:12px">Stats</h2>
+      <div class="grid g5" id="stats"></div>
+      <h2 style="margin-top:12px">Facility uses (successful trainings)</h2>
+      <div class="grid g5" id="uses"></div>
+    </section>
+
+    <section>
+      <h2>Support cards</h2>
+      <table class="cards">
+        <thead><tr><th>Card</th><th>Friendship</th><th>Placement</th></tr></thead>
+        <tbody id="cards"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Load / export</h2>
+      <div class="row">
+        <label>Career seed<input type="number" id="ex-seed" value="42" min="0"></label>
+        <label>Decision<input type="number" id="ex-decision" value="0" min="0"></label>
+        <button id="load-example">Load from random-bot career</button>
+      </div>
+      <details style="margin-top:12px">
+        <summary>Snapshot JSON (same format as the CLI)</summary>
+        <textarea id="json" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:6px">
+          <button id="json-export">Copy form to JSON</button>
+          <button id="json-apply">Apply JSON to form</button>
+        </div>
+      </details>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Results</h2>
+      <div id="results"><p class="note">Pick bots and press Run.</p></div>
+    </section>
+    <section>
+      <h2>State preview</h2>
+      <pre id="preview"></pre>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let meta = null;
+const title = (s) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+function numberInput(id, labelText) {
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.id = id;
+  label.appendChild(input);
+  return label;
+}
+
+function buildForm() {
+  for (const name of meta.bots) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = name;
+    box.checked = name !== "dqn" || meta.dqn_checkpoint_exists;
+    label.append(box, name);
+    $("bots").appendChild(label);
+  }
+  $("dqn-note").textContent = meta.dqn_checkpoint_exists
+    ? `DQN loads ${meta.dqn_checkpoint}.`
+    : `No DQN checkpoint at ${meta.dqn_checkpoint}; selecting dqn will fail.`;
+  meta.stats.slice(0, 5).forEach((stat, i) => $("stats").appendChild(numberInput(`stat-${i}`, title(stat))));
+  meta.facilities.forEach((stat, i) => $("uses").appendChild(numberInput(`use-${i}`, title(stat))));
+  meta.cards.forEach((card, i) => {
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.innerHTML = `${card.name} <small>${card.main_stat}</small>`;
+    const friendship = document.createElement("td");
+    const fInput = document.createElement("input");
+    fInput.type = "number";
+    fInput.id = `friend-${i}`;
+    friendship.appendChild(fInput);
+    const placement = document.createElement("td");
+    const select = document.createElement("select");
+    select.id = `place-${i}`;
+    meta.placements.forEach((where, value) => select.add(new Option(title(where), value)));
+    placement.appendChild(select);
+    row.append(name, friendship, placement);
+    $("cards").appendChild(row);
+  });
+}
+
+const intOf = (id) => {
+  const value = parseInt($(id).value, 10);
+  return Number.isNaN(value) ? 0 : value;
+};
+
+function readSnapshot() {
+  return {
+    turn: intOf("turn"),
+    stats: [0, 1, 2, 3, 4, 5].map((i) => intOf(`stat-${i}`)),
+    energy: intOf("energy"),
+    facility_uses: [0, 1, 2, 3, 4].map((i) => intOf(`use-${i}`)),
+    cards: meta.cards.map((_, i) => ({ friendship: intOf(`friend-${i}`), placement: intOf(`place-${i}`) })),
+  };
+}
+
+function writeSnapshot(s) {
+  $("turn").value = s.turn;
+  $("energy").value = s.energy;
+  s.stats.forEach((v, i) => { $(`stat-${i}`).value = v; });
+  s.facility_uses.forEach((v, i) => { $(`use-${i}`).value = v; });
+  s.cards.forEach((c, i) => { $(`friend-${i}`).value = c.friendship; $(`place-${i}`).value = c.placement; });
+  schedulePreview();
+}
+
+function showError(message) {
+  $("error").hidden = !message;
+  $("error").textContent = message || "";
+}
+
+async function api(path, body) {
+  const response = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const detail = data.detail;
+    throw new Error(typeof detail === "string" ? detail
+      : (detail || []).map((d) => `${d.loc.join(".")}: ${d.msg}`).join("\n") || response.statusText);
+  }
+  return data;
+}
+
+let previewTimer = null;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    try {
+      $("preview").textContent = (await api("/api/state", { snapshot: readSnapshot() })).text;
+    } catch (error) {
+      $("preview").textContent = `Preview failed: ${error.message}`;
+    }
+  }, 200);
+}
+
+function formatValue(metric, value) {
+  if (value === undefined) return "";
+  if (metric === "visits") return String(Math.round(value));
+  if (metric === "q") return value.toFixed(3);
+  return value.toFixed(1);
+}
+
+function renderResults(data) {
+  const actions = data.legal_actions;
+  const summary = data.reports.map((r) =>
+    `<span>${r.name}: <b>${meta.actions[r.action]}</b> <small>(${r.seconds.toFixed(1)}s)</small></span>`).join("");
+  let head = "<th>Action</th>";
+  for (const r of data.reports) {
+    head += `<th class="bot">${r.name}</th>`;
+    for (const metric of Object.keys(r.values)) head += `<th class="num">${metric}</th>`;
+  }
+  let body = "";
+  for (const action of actions) {
+    let row = `<td>${meta.actions[action]}</td>`;
+    for (const r of data.reports) {
+      const chosen = r.action === action ? " chosen" : "";
+      row += `<td class="pick bot${chosen}">${chosen ? "✓" : ""}</td>`;
+      for (const [metric, byAction] of Object.entries(r.values)) {
+        row += `<td class="num${chosen}">${formatValue(metric, byAction[String(action)])}</td>`;
+      }
+    }
+    body += `<tr>${row}</tr>`;
+  }
+  $("results").innerHTML =
+    `<div class="summary">${summary}</div><p class="note">Search seed ${data.seed}</p>` +
+    `<table class="results"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  $("preview").textContent = data.text;
+}
+
+async function run() {
+  const bots = [...document.querySelectorAll("#bots input:checked")].map((b) => b.value);
+  if (!bots.length) { showError("Select at least one bot."); return; }
+  const seedText = $("seed").value.trim();
+  showError("");
+  $("run").disabled = true;
+  $("run").textContent = "Running…";
+  try {
+    renderResults(await api("/api/explain", {
+      snapshot: readSnapshot(), bots, seed: seedText === "" ? null : parseInt(seedText, 10),
+    }));
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    $("run").disabled = false;
+    $("run").textContent = "Run";
+  }
+}
+
+async function init() {
+  meta = await api("/api/meta");
+  buildForm();
+  writeSnapshot(meta.default_snapshot);
+  document.querySelector("main > div").addEventListener("input", (event) => {
+    if (event.target.closest("#bots, #seed, #json, #ex-seed, #ex-decision")) return;
+    schedulePreview();
+  });
+  $("run").addEventListener("click", run);
+  $("load-example").addEventListener("click", async () => {
+    showError("");
+    try {
+      writeSnapshot(await api(`/api/example?seed=${intOf("ex-seed")}&decision=${intOf("ex-decision")}`));
+    } catch (error) { showError(error.message); }
+  });
+  $("json-export").addEventListener("click", () => {
+    $("json").value = JSON.stringify(readSnapshot(), null, 2);
+  });
+  $("json-apply").addEventListener("click", () => {
+    try { showError(""); writeSnapshot(JSON.parse($("json").value)); }
+    catch (error) { showError(`Invalid JSON: ${error.message}`); }
+  });
+}
+
+init().catch((error) => showError(error.message));
+</script>
+</body>
+</html>
