@@ -358,7 +358,10 @@ class UmaState(pyspiel.State):
     def chance_outcomes(self):
         assert self.is_chance_node()
         if self._phase == Phase.PLACEMENT:
-            return self.get_game().placement_outcomes[self._placement_index]
+            # A fresh list: OpenSpiel's MCTS shuffles the returned list in
+            # place, which would otherwise reorder the game's shared outcomes
+            # and make sampling depend on earlier searches.
+            return list(self.get_game().placement_outcomes[self._placement_index])
         assert self._pending_action is not None
         p_fail = self.failure_probability(self._pending_action)
         return [(CHANCE_FAIL, p_fail), (CHANCE_SUCCESS, 1.0 - p_fail)]
