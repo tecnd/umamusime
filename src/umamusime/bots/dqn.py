@@ -248,6 +248,26 @@ def train(
     return elapsed
 
 
+def load_bot(
+    checkpoint: pathlib.Path = _CHECKPOINT,
+    *,
+    config: DQNConfig = CONFIG,
+    game: UmaGame | None = None,
+) -> DQNBot:
+    """A greedy bot from a saved checkpoint; never trains.
+
+    Raises FileNotFoundError when the checkpoint is missing.
+    """
+    if not checkpoint.exists():
+        raise FileNotFoundError(
+            f"DQN checkpoint {checkpoint} not found; "
+            "train one with `uv run python -m umamusime.bots.dqn`"
+        )
+    _, agent = _make_env_and_agent(config, game=game)
+    agent.load(checkpoint)
+    return DQNBot(agent)
+
+
 def play(
     *,
     checkpoint: pathlib.Path = _CHECKPOINT,
