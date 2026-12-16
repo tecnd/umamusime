@@ -212,13 +212,29 @@ async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
-  const data = await response.json();
+  // Read text first: failures such as an unhandled server error come back
+  // as plain text, and parsing those as JSON would hide the real error.
+  const text = await response.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* not JSON */ }
   if (!response.ok) {
-    const detail = data.detail;
-    throw new Error(typeof detail === "string" ? detail
-      : (detail || []).map((d) => `${d.loc.join(".")}: ${d.msg}`).join("\n") || response.statusText);
+    throw new Error(errorMessage(response, data, text));
+  }
+  if (data === null) {
+    throw new Error(`Unexpected non-JSON response from ${path}: ${text.slice(0, 200)}`);
   }
   return data;
+}
+
+function errorMessage(response, data, text) {
+  const detail = data && data.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map((d) => `${(d.loc || []).join(".")}: ${d.msg}`).join("\n");
+  }
+  const status = `${response.status} ${response.statusText}`.trim();
+  const body = text.trim();
+  return body && body !== response.statusText ? `${status}: ${body.slice(0, 500)}` : status;
 }
 
 let previewTimer = null;
