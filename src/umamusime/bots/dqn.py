@@ -292,12 +292,18 @@ def play(
 
 
 def main() -> None:
+    args = base.parse_play_args(
+        "Play one greedy DQN career, training a checkpoint first if missing.",
+        default_seed=None,
+    )
     if _CHECKPOINT.exists():
         print(f"Loading {_CHECKPOINT}")
     else:
         print(f"Training {_CHECKPOINT}...")
         print(f"Trained in {train():.1f}s")
-    base.print_result(play())
+    result = play(seed=args.seed)
+    base.print_result(result)
+    base.write_trace(result, args.trace)
 
 
 if __name__ == "__main__":

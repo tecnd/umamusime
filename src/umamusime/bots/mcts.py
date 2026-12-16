@@ -113,7 +113,10 @@ def play(
 
 
 def main() -> None:
-    base.print_result(play())
+    args = base.parse_play_args("Play one career with the MCTS bot.", default_seed=42)
+    result = play(seed=args.seed)
+    base.print_result(result)
+    base.write_trace(result, args.trace)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ Useful entry points:
 - `uv run umamusime` — interactive human game.
 - `uv run umamusime-sandbox explain STATE.json --bots mcts,dqn [--seed N]` — run selected bots once on a hand-entered `StateSnapshot` JSON (`-` reads stdin) and print each choice with MCTS visits/values or DQN Q-values (`--json` prints the same result shape as the web API, values keyed by action name); `dqn` raises if `dqn_checkpoint.pt` is missing. `uv run umamusime-sandbox dump --seed N --decision K` writes a seeded random-bot career's snapshot to start from.
 - `uv run umamusime-web [--port 8000] [--checkpoint PATH]` — browser UI over the same sandbox core: edit the snapshot in a form (or paste the CLI's JSON), tick bots, and see choices with per-action metrics.
+- Every bot module's `main()` (`uv run umamusime` and the `python -m umamusime.bots.*` commands below) takes `--seed N` and `--trace PATH`; the trace is one JSON line per decision (`decision`, `snapshot`, `action`, `action_name`, `values`), and each snapshot feeds straight into `umamusime-sandbox explain`.
 - `uv run python -m umamusime.bots.random_bot` — random baseline.
 - `uv run python -m umamusime.bots.mcts` — benchmark MCTS.
 - `uv run python -m umamusime.bots.mcts_sampled_futures` — benchmark MCTS searched on one sampled placement future per decision.
@@ -33,7 +34,7 @@ Useful entry points:
 - `src/umamusime/training.py`, `cards.py`, `scoring.py`, and `calendar.py` hold game data and pure calculations.
 - `src/umamusime/actions.py` defines shared action/stat indices; tuple ordering is `speed, stamina, power, guts, wit, skill_points`.
 - `src/umamusime/observer.py` builds the normalized RL observation (115 floats, layout in `docs/dqn-tuning.md`).
-- `src/umamusime/bots/base.py` defines the `Bot` protocol (`predict(state)` and `explain(state)`), `Explanation`, `PlayResult`, `advance_chance()`, and the shared career runner `play()` (re-exported from `umamusime.bots`).
+- `src/umamusime/bots/base.py` defines the `Bot` protocol (`predict(state)` and `explain(state)`), `Explanation`, `Decision`, `PlayResult`, `advance_chance()`, the shared career runner `play()` (re-exported from `umamusime.bots`), and the `parse_play_args()`/`write_trace()` helpers for bot `main()`s. `play()` calls `bot.explain()` and records every decision's snapshot and explanation in `PlayResult.decisions`; this picks the same actions with the same RNG use as `predict()`.
 - `src/umamusime/bots/` contains human, random, MCTS, sampled-futures MCTS, and DQN players built on `base.play()`; `compare.py` benchmarks selected bots on paired career seeds.
 - `src/umamusime/sandbox.py` is the sandbox CLI; `explain_bots()` and `format_reports()` are the reusable core. `src/umamusime/web.py` (FastAPI) serves `web_index.html` and a JSON API (`/api/meta`, `/api/state`, `/api/example`, `/api/explain`) over it.
 - `docs/rules.md` is the gameplay specification; `docs/mcts-tuning.md`, `docs/mcts-sampled-futures-tuning.md`, and `docs/dqn-tuning.md` explain the shipped MCTS, sampled-futures MCTS, and DQN parameters.
@@ -47,7 +48,7 @@ Useful entry points:
 - MCTS wraps the game in `_TerminalView` to pass OpenSpiel's terminal-reward check, and the game's per-turn reward model is required by DQN.
 - `UmaState.from_snapshot(game, StateSnapshot)` builds a DECISION-phase state from hand-entered values (turn, stats, energy, facility use counts, card friendship/placement) without running turn-start effects; the score is derived from the stats. `to_snapshot()` and `StateSnapshot.to_dict()/from_dict()` round-trip it through JSON. It makes no validity checks.
 - `UmaState.with_future_placements(FuturePlacements)` returns a planning clone whose later turns take pre-rolled placements instead of placement chance nodes; only the sampled-futures MCTS bot uses it. Real careers never set it, so the six placement chance nodes per turn are unchanged. `FuturePlacements` is shared between clones by reference so deep copies stay cheap.
-- Each bot module under `src/umamusime/bots/` should define two things: a class implementing the `Bot` protocol (`predict(state: UmaState) -> int`, and `explain(state) -> Explanation` returning the chosen action plus per-action metrics such as MCTS visits/values or DQN Q-values; `predict` returns `explain(state).action`) and a `play()` function that optionally accepts a `seed` and delegates running a career to `base.play()`.
+- Each bot module under `src/umamusime/bots/` should define two things: a class implementing the `Bot` protocol (`predict(state: UmaState) -> int`, and `explain(state) -> Explanation` returning the chosen action plus per-action metrics such as MCTS visits/values or DQN Q-values; `predict` returns `explain(state).action`) and a `play()` function that optionally accepts a `seed` and delegates running a career to `base.play()`. Its `main()` reads `--seed`/`--trace` with `base.parse_play_args()` and writes the trace with `base.write_trace()`.
 - Seed NumPy/OpenSpiel paths when reproducibility matters. Split each play
   seed with `SeedSequence.spawn(2)` into separate career and bot/search
   `RandomState`s (`rng.split_rngs`) so decision randomness does not reshuffle

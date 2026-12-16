@@ -33,7 +33,8 @@ def play(*, game: UmaGame | None = None, seed: int | None = None) -> base.PlayRe
 
 
 def main() -> None:
-    play()
+    args = base.parse_play_args("Play one career yourself.", default_seed=None)
+    base.write_trace(play(seed=args.seed), args.trace)
 
 
 if __name__ == "__main__":

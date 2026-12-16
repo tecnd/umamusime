@@ -25,7 +25,7 @@ import numpy as np
 from tabulate import tabulate
 
 from .bots import Bot, Explanation
-from .bots.base import advance_chance
+from .bots.base import advance_chance, values_to_dict
 from .bots.dqn import _CHECKPOINT, load_bot
 from .bots.mcts import MCTSBot
 from .bots.mcts_sampled_futures import SampledFuturesMCTSBot
@@ -139,13 +139,7 @@ def reports_to_dict(
                 "action": report.explanation.action,
                 "action_name": state.action_to_string(0, report.explanation.action),
                 "seconds": report.seconds,
-                "values": {
-                    metric: {
-                        state.action_to_string(0, action): by_action[action]
-                        for action in sorted(by_action)
-                    }
-                    for metric, by_action in report.explanation.values.items()
-                },
+                "values": values_to_dict(report.explanation),
             }
             for report in reports
         ],
