@@ -19,7 +19,7 @@ Tests live in `tests/` and run with `uv run pytest`; the `Tests` GitHub workflow
 Useful entry points:
 
 - `uv run umamusime` — interactive human game.
-- `uv run umamusime-sandbox explain STATE.json --bots mcts,dqn [--seed N]` — run selected bots once on a hand-entered `StateSnapshot` JSON (`-` reads stdin) and print each choice with MCTS visits/values or DQN Q-values; `dqn` raises if `dqn_checkpoint.pt` is missing. `uv run umamusime-sandbox dump --seed N --decision K` writes a seeded random-bot career's snapshot to start from.
+- `uv run umamusime-sandbox explain STATE.json --bots mcts,dqn [--seed N]` — run selected bots once on a hand-entered `StateSnapshot` JSON (`-` reads stdin) and print each choice with MCTS visits/values or DQN Q-values (`--json` prints the same result shape as the web API, values keyed by action name); `dqn` raises if `dqn_checkpoint.pt` is missing. `uv run umamusime-sandbox dump --seed N --decision K` writes a seeded random-bot career's snapshot to start from.
 - `uv run umamusime-web [--port 8000] [--checkpoint PATH]` — browser UI over the same sandbox core: edit the snapshot in a form (or paste the CLI's JSON), tick bots, and see choices with per-action metrics.
 - `uv run python -m umamusime.bots.random_bot` — random baseline.
 - `uv run python -m umamusime.bots.mcts` — benchmark MCTS.

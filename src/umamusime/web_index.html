@@ -256,7 +256,7 @@ function renderResults(data) {
       const chosen = r.action === action ? " chosen" : "";
       row += `<td class="pick bot${chosen}">${chosen ? "✓" : ""}</td>`;
       for (const [metric, byAction] of Object.entries(r.values)) {
-        row += `<td class="num${chosen}">${formatValue(metric, byAction[String(action)])}</td>`;
+        row += `<td class="num${chosen}">${formatValue(metric, byAction[meta.actions[action]])}</td>`;
       }
     }
     body += `<tr>${row}</tr>`;

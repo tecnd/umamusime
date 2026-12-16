@@ -24,7 +24,12 @@ from .bots.dqn import _CHECKPOINT
 from .calendar import MAX_TURNS
 from .cards import STATS
 from .game import UmaGame
-from .sandbox import BOT_NAMES, career_snapshot, explain_bots
+from .sandbox import (
+    BOT_NAMES,
+    career_snapshot,
+    explain_bots,
+    reports_to_dict,
+)
 from .state import StateSnapshot, UmaState
 
 NUM_FACILITIES = 5
@@ -115,23 +120,7 @@ def create_app(checkpoint: pathlib.Path = _CHECKPOINT) -> FastAPI:
             )
         except (ValueError, FileNotFoundError) as error:
             raise HTTPException(400, str(error)) from error
-        return {
-            "seed": seed,
-            "text": str(state),
-            "legal_actions": state.legal_actions(),
-            "reports": [
-                {
-                    "name": report.name,
-                    "action": report.explanation.action,
-                    "seconds": report.seconds,
-                    "values": {
-                        metric: {str(action): value for action, value in by.items()}
-                        for metric, by in report.explanation.values.items()
-                    },
-                }
-                for report in reports
-            ],
-        }
+        return reports_to_dict(state, reports, seed=seed)
 
     return app
 

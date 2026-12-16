@@ -19,6 +19,7 @@ import secrets
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 from tabulate import tabulate
@@ -119,6 +120,38 @@ def format_reports(state: UmaState, reports: Sequence[BotReport]) -> str:
     return "\n".join(lines)
 
 
+def reports_to_dict(
+    state: UmaState, reports: Sequence[BotReport], *, seed: int
+) -> dict[str, Any]:
+    """JSON-ready results, shared by `explain --json` and the web API.
+
+    Per-action values are keyed by action name, e.g.
+    {"name": "mcts", "values": {"visits": {"rest": 32, ...}}}.
+    """
+    return {
+        "seed": seed,
+        "snapshot": state.to_snapshot().to_dict(),
+        "text": str(state),
+        "legal_actions": state.legal_actions(),
+        "reports": [
+            {
+                "name": report.name,
+                "action": report.explanation.action,
+                "action_name": state.action_to_string(0, report.explanation.action),
+                "seconds": report.seconds,
+                "values": {
+                    metric: {
+                        state.action_to_string(0, action): by_action[action]
+                        for action in sorted(by_action)
+                    }
+                    for metric, by_action in report.explanation.values.items()
+                },
+            }
+            for report in reports
+        ],
+    }
+
+
 def career_snapshot(seed: int, decision: int) -> StateSnapshot:
     """Snapshot at a seeded random-bot career's `decision`-th (0-based) choice."""
     rngs = split_rngs(seed)
@@ -151,10 +184,14 @@ def _parse_bots(text: str) -> list[str]:
 def _explain(args: argparse.Namespace) -> None:
     seed = args.seed if args.seed is not None else secrets.randbits(32)
     state = UmaState.from_snapshot(UmaGame(), _read_snapshot(args.snapshot))
-    print(state)
-    print(f"Seed: {seed}")
+    if not args.json:
+        print(state)
+        print(f"Seed: {seed}")
     reports = explain_bots(state, args.bots, seed=seed, checkpoint=args.checkpoint)
-    print(format_reports(state, reports))
+    if args.json:
+        print(json.dumps(reports_to_dict(state, reports, seed=seed), indent=2))
+    else:
+        print(format_reports(state, reports))
 
 
 def _dump(args: argparse.Namespace) -> None:
@@ -187,6 +224,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=pathlib.Path,
         default=_CHECKPOINT,
         help=f"DQN checkpoint (default: {_CHECKPOINT})",
+    )
+    explain.add_argument(
+        "--json",
+        action="store_true",
+        help="print only the results as JSON (same shape as the web API)",
     )
     explain.set_defaults(run=_explain)
 
