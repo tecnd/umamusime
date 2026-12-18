@@ -26,6 +26,7 @@ from .cards import STATS
 from .game import UmaGame
 from .sandbox import (
     BOT_NAMES,
+    CHECKPOINT_BOTS,
     career_snapshot,
     explain_bots,
     reports_to_dict,
@@ -83,6 +84,7 @@ def create_app(checkpoint: pathlib.Path = _CHECKPOINT) -> FastAPI:
     def meta() -> dict[str, Any]:
         return {
             "bots": list(BOT_NAMES),
+            "checkpoint_bots": list(CHECKPOINT_BOTS),
             "dqn_checkpoint": str(checkpoint),
             "dqn_checkpoint_exists": checkpoint.exists(),
             "actions": list(ACTION_NAMES),

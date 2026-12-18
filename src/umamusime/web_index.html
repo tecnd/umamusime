@@ -151,13 +151,13 @@ function buildForm() {
     const box = document.createElement("input");
     box.type = "checkbox";
     box.value = name;
-    box.checked = name !== "dqn" || meta.dqn_checkpoint_exists;
+    box.checked = !meta.checkpoint_bots.includes(name) || meta.dqn_checkpoint_exists;
     label.append(box, name);
     $("bots").appendChild(label);
   }
   $("dqn-note").textContent = meta.dqn_checkpoint_exists
     ? `DQN loads ${meta.dqn_checkpoint}.`
-    : `No DQN checkpoint at ${meta.dqn_checkpoint}; selecting dqn will fail.`;
+    : `No DQN checkpoint at ${meta.dqn_checkpoint}; selecting ${meta.checkpoint_bots.join(" or ")} will fail.`;
   meta.stats.slice(0, 5).forEach((stat, i) => $("stats").appendChild(numberInput(`stat-${i}`, title(stat))));
   meta.facilities.forEach((stat, i) => $("uses").appendChild(numberInput(`use-${i}`, title(stat))));
   meta.cards.forEach((card, i) => {
