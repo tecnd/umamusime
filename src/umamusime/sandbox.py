@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 from tabulate import tabulate
 
-from .bots import Bot, Explanation
+from .bots import Bot, Prediction
 from .bots.base import advance_chance, values_to_dict
 from .bots.dqn import _CHECKPOINT, load_bot
 from .bots.mcts import MCTSBot
@@ -50,7 +50,7 @@ BOT_NAMES = tuple(BOT_FACTORIES)
 @dataclasses.dataclass(frozen=True)
 class BotReport:
     name: str
-    explanation: Explanation
+    prediction: Prediction
     seconds: float
 
 
@@ -79,8 +79,8 @@ def explain_bots(
     reports = []
     for name, bot in bots:
         started = time.perf_counter()
-        explanation = bot.explain(state.clone())
-        reports.append(BotReport(name, explanation, time.perf_counter() - started))
+        prediction = bot.predict(state.clone())
+        reports.append(BotReport(name, prediction, time.perf_counter() - started))
     return tuple(reports)
 
 
@@ -93,7 +93,7 @@ def _format_value(value: float | None) -> str:
 def format_reports(state: UmaState, reports: Sequence[BotReport]) -> str:
     """Each bot's choice, then a per-action table of every bot's metrics."""
     lines = [
-        f"{report.name}: {state.action_to_string(0, report.explanation.action)}"
+        f"{report.name}: {state.action_to_string(0, report.prediction.action)}"
         f" ({report.seconds:.1f}s)"
         for report in reports
     ]
@@ -102,7 +102,7 @@ def format_reports(state: UmaState, reports: Sequence[BotReport]) -> str:
     for report in reports:
         headers.append(report.name)
         columns.append((report, None))
-        for metric in report.explanation.values:
+        for metric in report.prediction.values:
             headers.append(f"{report.name} {metric}")
             columns.append((report, metric))
     rows = []
@@ -110,9 +110,9 @@ def format_reports(state: UmaState, reports: Sequence[BotReport]) -> str:
         row = [state.action_to_string(0, action)]
         for report, metric in columns:
             if metric is None:
-                row.append("*" if report.explanation.action == action else "")
+                row.append("*" if report.prediction.action == action else "")
             else:
-                row.append(_format_value(report.explanation.values[metric].get(action)))
+                row.append(_format_value(report.prediction.values[metric].get(action)))
         rows.append(row)
     lines.append(
         tabulate(rows, headers=headers, tablefmt="github", disable_numparse=True)
@@ -136,10 +136,10 @@ def reports_to_dict(
         "reports": [
             {
                 "name": report.name,
-                "action": report.explanation.action,
-                "action_name": state.action_to_string(0, report.explanation.action),
+                "action": report.prediction.action,
+                "action_name": state.action_to_string(0, report.prediction.action),
                 "seconds": report.seconds,
-                "values": values_to_dict(report.explanation),
+                "values": values_to_dict(report.prediction),
             }
             for report in reports
         ],
@@ -155,7 +155,7 @@ def career_snapshot(seed: int, decision: int) -> StateSnapshot:
     for _ in range(decision):
         if state.is_terminal():
             break
-        state.apply_action(bot.predict(state))
+        state.apply_action(bot.predict(state).action)
         advance_chance(state, rngs.career_rng)
     if state.is_terminal():
         raise ValueError(f"Career {seed} ended before decision {decision}")

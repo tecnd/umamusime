@@ -59,12 +59,12 @@ class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
         return [total / self.n_rollouts]
 
 
-def explain_search(root: openspiel_mcts.SearchNode) -> base.Explanation:
-    """Explanation of an OpenSpiel MCTS root: visit counts and mean values.
+def search_prediction(root: openspiel_mcts.SearchNode) -> base.Prediction:
+    """Prediction from an OpenSpiel MCTS root: visit counts and mean values.
 
     Picks the same action as MCTSBot.step, which takes root.best_child().
     """
-    return base.Explanation(
+    return base.Prediction(
         action=int(root.best_child().action),
         values={
             "visits": {
@@ -114,12 +114,9 @@ class MCTSBot:
             self._game = game
         return self._bot
 
-    def predict(self, state: UmaState) -> int:
-        return self.explain(state).action
-
-    def explain(self, state: UmaState) -> base.Explanation:
+    def predict(self, state: UmaState) -> base.Prediction:
         # Same search and choice as MCTSBot.step, keeping the root.
-        return explain_search(self._get_bot(state).mcts_search(state))
+        return search_prediction(self._get_bot(state).mcts_search(state))
 
 
 def play(

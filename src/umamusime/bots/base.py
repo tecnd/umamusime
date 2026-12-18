@@ -16,7 +16,7 @@ from ..state import StateSnapshot, UmaState
 
 
 @dataclasses.dataclass(frozen=True)
-class Explanation:
+class Prediction:
     """A bot's chosen action plus the per-action numbers behind it.
 
     `values` maps a metric name (e.g. "visits", "value", "q") to that
@@ -27,36 +27,34 @@ class Explanation:
     values: Mapping[str, Mapping[int, float]] = dataclasses.field(default_factory=dict)
 
 
-def values_to_dict(explanation: Explanation) -> dict[str, dict[str, float]]:
+def values_to_dict(prediction: Prediction) -> dict[str, dict[str, float]]:
     """Per-action values keyed by action name, in action order, for JSON."""
     return {
         metric: {
             ACTION_NAMES[action]: by_action[action] for action in sorted(by_action)
         }
-        for metric, by_action in explanation.values.items()
+        for metric, by_action in prediction.values.items()
     }
 
 
 class Bot(Protocol):
-    def predict(self, state: UmaState) -> int: ...
-
-    def explain(self, state: UmaState) -> Explanation: ...
+    def predict(self, state: UmaState) -> Prediction: ...
 
 
 @dataclasses.dataclass(frozen=True)
 class Decision:
-    """One decision of a career: the state the bot saw and its explanation."""
+    """One decision of a career: the state the bot saw and its prediction."""
 
     snapshot: StateSnapshot
-    explanation: Explanation
+    prediction: Prediction
 
     def to_dict(self) -> dict[str, Any]:
-        action = self.explanation.action
+        action = self.prediction.action
         return {
             "snapshot": self.snapshot.to_dict(),
             "action": action,
             "action_name": ACTION_NAMES[action],
-            "values": values_to_dict(self.explanation),
+            "values": values_to_dict(self.prediction),
         }
 
 
@@ -65,7 +63,7 @@ class PlayResult:
     state: UmaState
     actions: tuple[int, ...]
     interrupted: bool = False
-    # Every decision in order; decisions[i].explanation.action == actions[i].
+    # Every decision in order; decisions[i].prediction.action == actions[i].
     decisions: tuple[Decision, ...] = ()
 
 
@@ -94,16 +92,14 @@ def play(
     try:
         advance_chance(state, env_rng)
         while not state.is_terminal():
-            # explain() picks what predict() would, with the same RNG use,
-            # so recording every decision does not change the career.
-            explanation = bot.explain(state.clone())
-            action = explanation.action
+            prediction = bot.predict(state.clone())
+            action = prediction.action
             if action not in state.legal_actions():
                 raise ValueError(
                     f"Illegal action {action}; legal: {state.legal_actions()}"
                 )
             actions.append(action)
-            decisions.append(Decision(state.to_snapshot(), explanation))
+            decisions.append(Decision(state.to_snapshot(), prediction))
             state.apply_action(action)
             advance_chance(state, env_rng)
     except KeyboardInterrupt:

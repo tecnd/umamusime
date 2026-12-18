@@ -13,11 +13,8 @@ class RandomBot:
     def __init__(self, rng: np.random.RandomState | None = None) -> None:
         self._bot = UniformRandomBot(0, rng or np.random.RandomState())
 
-    def predict(self, state: UmaState) -> int:
-        return self.explain(state).action
-
-    def explain(self, state: UmaState) -> base.Explanation:
-        return base.Explanation(action=int(self._bot.step(state)))
+    def predict(self, state: UmaState) -> base.Prediction:
+        return base.Prediction(action=int(self._bot.step(state)))
 
 
 def play(

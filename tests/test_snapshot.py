@@ -38,7 +38,7 @@ def test_snapshot_round_trip_matches_played_state() -> None:
         assert str(rebuilt) == str(state).removeprefix("Failed!\n")
 
         # Both states play the same action and chance outcomes identically.
-        action = bot.predict(state)
+        action = bot.predict(state).action
         rebuilt_rng = np.random.RandomState()
         rebuilt_rng.set_state(career_rng.get_state())
         state.apply_action(action)

@@ -28,13 +28,13 @@ def test_mcts_is_repeatable_for_a_seed() -> None:
     state = _decision_state(game, turns=5)
     other = _decision_state(game, turns=12)
 
-    def explain(target: UmaState, seed: int):
+    def predict(target: UmaState, seed: int):
         bot = MCTSBot(random_state=np.random.RandomState(seed), **SEARCH)
-        return bot.explain(target.clone())
+        return bot.predict(target.clone())
 
-    first = explain(state, SEED)
+    first = predict(state, SEED)
     # Unrelated searches in between must not change a later seeded search.
     for seed in range(3):
-        explain(other, seed)
-    assert explain(state, SEED) == first
-    assert explain(state, SEED) == first
+        predict(other, seed)
+    assert predict(state, SEED) == first
+    assert predict(state, SEED) == first
