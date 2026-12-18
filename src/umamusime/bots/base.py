@@ -61,10 +61,13 @@ class Decision:
 @dataclasses.dataclass(frozen=True)
 class PlayResult:
     state: UmaState
-    actions: tuple[int, ...]
-    interrupted: bool = False
-    # Every decision in order; decisions[i].prediction.action == actions[i].
+    # Every decision in order: the state the bot saw and its prediction.
     decisions: tuple[Decision, ...] = ()
+    interrupted: bool = False
+
+    @property
+    def actions(self) -> tuple[int, ...]:
+        return tuple(decision.prediction.action for decision in self.decisions)
 
 
 def advance_chance(state: UmaState, rng: np.random.RandomState) -> None:
@@ -86,7 +89,6 @@ def play(
     env_rng = (
         split_rngs(seed).career_rng if seed is not None else np.random.RandomState()
     )
-    actions: list[int] = []
     decisions: list[Decision] = []
 
     try:
@@ -98,7 +100,6 @@ def play(
                 raise ValueError(
                     f"Illegal action {action}; legal: {state.legal_actions()}"
                 )
-            actions.append(action)
             decisions.append(Decision(state.to_snapshot(), prediction))
             state.apply_action(action)
             advance_chance(state, env_rng)
@@ -108,14 +109,9 @@ def play(
         print("\nInterrupted — exiting.")
         print(state)
         print(f"Returns so far: {state.returns()}")
-        return PlayResult(
-            state=state,
-            actions=tuple(actions),
-            interrupted=True,
-            decisions=tuple(decisions),
-        )
+        return PlayResult(state=state, decisions=tuple(decisions), interrupted=True)
 
-    return PlayResult(state=state, actions=tuple(actions), decisions=tuple(decisions))
+    return PlayResult(state=state, decisions=tuple(decisions))
 
 
 def print_result(result: PlayResult) -> None:
