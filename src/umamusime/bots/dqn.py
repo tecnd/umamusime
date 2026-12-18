@@ -279,13 +279,10 @@ def play(
     retrain=True when game differs from the one that produced it.
     """
     game = game or UmaGame()
-    env, agent = _make_env_and_agent(config, game=game)
     if retrain or not checkpoint.exists():
-        _train(env, agent, config)
-        _save(agent, checkpoint)
-    else:
-        agent.load(checkpoint)
-    return base.play(DQNBot(agent), game=game, seed=seed)
+        train(checkpoint=checkpoint, config=config, game=game)
+    bot = load_bot(checkpoint, config=config, game=game)
+    return base.play(bot, game=game, seed=seed)
 
 
 def main() -> None:
