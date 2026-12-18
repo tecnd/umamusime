@@ -16,7 +16,7 @@ from ..game import UmaGame
 from ..rng import sample_outcome, split_rngs
 from ..state import FuturePlacements, UmaState
 from . import base
-from .mcts import FastRolloutEvaluator, _TerminalView
+from .mcts import FastRolloutEvaluator, _TerminalView, search_prediction
 
 # One sampled future per decision, 300 simulations, and 10 rollouts per leaf:
 # on the 48 paired seeds of docs/mcts-tuning.md that beat the shipped MCTS
@@ -71,10 +71,11 @@ class SampledFuturesMCTSBot:
             self._game = game
         return self._bot
 
-    def predict(self, state: UmaState) -> int:
+    def predict(self, state: UmaState) -> base.Prediction:
         bot = self._get_bot(state)
         future = sample_future_placements(state.get_game(), self._random_state)
-        return int(bot.step(state.with_future_placements(future)))
+        root = bot.mcts_search(state.with_future_placements(future))
+        return search_prediction(root)
 
 
 def play(
@@ -88,7 +89,12 @@ def play(
 
 
 def main() -> None:
-    base.print_result(play())
+    args = base.parse_play_args(
+        "Play one career with the sampled-futures MCTS bot.", default_seed=42
+    )
+    result = play(seed=args.seed)
+    base.print_result(result)
+    base.write_trace(result, args.trace)
 
 
 if __name__ == "__main__":

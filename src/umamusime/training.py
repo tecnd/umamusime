@@ -132,12 +132,15 @@ def train_failure_chance(action: int, energy_after: int) -> float:
     return 0.0
 
 
-def placement_outcomes(card: SupportCard) -> list[tuple[int, float]]:
-    """Where a card shows up this turn: away, or one of the five trainings."""
+def placement_outcomes(card: SupportCard) -> tuple[tuple[int, float], ...]:
+    """Where a card shows up this turn: away, or one of the five trainings.
+
+    A tuple, so the copy stored on the game cannot be reordered in place.
+    """
     weights = [AWAY_WEIGHT] + [TRAINING_WEIGHT] * len(TRAINING_ACTIONS)
     weights[TRAINING_FOR_STAT[card.main_stat]] += card.specialty_priority
     total = sum(weights)
-    return [(outcome, weight / total) for outcome, weight in enumerate(weights)]
+    return tuple((outcome, weight / total) for outcome, weight in enumerate(weights))
 
 
 def summed_initial_stats(

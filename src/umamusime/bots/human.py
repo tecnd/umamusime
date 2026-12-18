@@ -11,9 +11,9 @@ class HumanBot:
     def __init__(self) -> None:
         self._bot = OpenSpielHumanBot()
 
-    def predict(self, state: UmaState) -> int:
+    def predict(self, state: UmaState) -> base.Prediction:
         print(state)
-        return int(self._bot.step(state))
+        return base.Prediction(action=int(self._bot.step(state)))
 
 
 def play(*, game: UmaGame | None = None, seed: int | None = None) -> base.PlayResult:
@@ -30,7 +30,8 @@ def play(*, game: UmaGame | None = None, seed: int | None = None) -> base.PlayRe
 
 
 def main() -> None:
-    play()
+    args = base.parse_play_args("Play one career yourself.", default_seed=None)
+    base.write_trace(play(seed=args.seed), args.trace)
 
 
 if __name__ == "__main__":

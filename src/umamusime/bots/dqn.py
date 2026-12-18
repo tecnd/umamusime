@@ -115,7 +115,7 @@ class DQNBot:
     def __init__(self, agent: dqn.DQN) -> None:
         self._agent = agent
 
-    def predict(self, state: UmaState) -> int:
+    def predict(self, state: UmaState) -> base.Prediction:
         # Same greedy choice as OpenSpiel's act_epsilon_greedy(..., 0.0), which
         # draws from the global np.random even when epsilon is 0 and would
         # shift the training stream whenever the bot plays mid-training.
@@ -127,7 +127,12 @@ class DQNBot:
         ).unsqueeze(0)
         with torch.inference_mode():
             q_values = self._agent._q_network(observation).squeeze(0)
-        return legal_actions[int(torch.argmax(q_values[legal_actions]))]
+        legal_q = q_values[legal_actions].tolist()
+        best = max(range(len(legal_q)), key=legal_q.__getitem__)
+        return base.Prediction(
+            action=legal_actions[best],
+            values={"q": dict(zip(legal_actions, legal_q))},
+        )
 
 
 def evaluate(
@@ -240,6 +245,26 @@ def train(
     return elapsed
 
 
+def load_bot(
+    checkpoint: pathlib.Path = _CHECKPOINT,
+    *,
+    config: DQNConfig = CONFIG,
+    game: UmaGame | None = None,
+) -> DQNBot:
+    """A greedy bot from a saved checkpoint; never trains.
+
+    Raises FileNotFoundError when the checkpoint is missing.
+    """
+    if not checkpoint.exists():
+        raise FileNotFoundError(
+            f"DQN checkpoint {checkpoint} not found; "
+            "train one with `uv run python -m umamusime.bots.dqn`"
+        )
+    _, agent = _make_env_and_agent(config, game=game)
+    agent.load(checkpoint)
+    return DQNBot(agent)
+
+
 def play(
     *,
     checkpoint: pathlib.Path = _CHECKPOINT,
@@ -254,22 +279,25 @@ def play(
     retrain=True when game differs from the one that produced it.
     """
     game = game or UmaGame()
-    env, agent = _make_env_and_agent(config, game=game)
     if retrain or not checkpoint.exists():
-        _train(env, agent, config)
-        _save(agent, checkpoint)
-    else:
-        agent.load(checkpoint)
-    return base.play(DQNBot(agent), game=game, seed=seed)
+        train(checkpoint=checkpoint, config=config, game=game)
+    bot = load_bot(checkpoint, config=config, game=game)
+    return base.play(bot, game=game, seed=seed)
 
 
 def main() -> None:
+    args = base.parse_play_args(
+        "Play one greedy DQN career, training a checkpoint first if missing.",
+        default_seed=None,
+    )
     if _CHECKPOINT.exists():
         print(f"Loading {_CHECKPOINT}")
     else:
         print(f"Training {_CHECKPOINT}...")
         print(f"Trained in {train():.1f}s")
-    base.print_result(play())
+    result = play(seed=args.seed)
+    base.print_result(result)
+    base.write_trace(result, args.trace)
 
 
 if __name__ == "__main__":

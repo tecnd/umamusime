@@ -59,6 +59,26 @@ class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
         return [total / self.n_rollouts]
 
 
+def search_prediction(root: openspiel_mcts.SearchNode) -> base.Prediction:
+    """Prediction from an OpenSpiel MCTS root: visit counts and mean values.
+
+    Picks the same action as MCTSBot.step, which takes root.best_child().
+    """
+    return base.Prediction(
+        action=int(root.best_child().action),
+        values={
+            "visits": {
+                int(child.action): float(child.explore_count) for child in root.children
+            },
+            "value": {
+                int(child.action): child.total_reward / child.explore_count
+                for child in root.children
+                if child.explore_count
+            },
+        },
+    )
+
+
 class MCTSBot:
     """MCTS player implementing the Umamusime Bot protocol."""
 
@@ -94,8 +114,9 @@ class MCTSBot:
             self._game = game
         return self._bot
 
-    def predict(self, state: UmaState) -> int:
-        return int(self._get_bot(state).step(state))
+    def predict(self, state: UmaState) -> base.Prediction:
+        # Same search and choice as MCTSBot.step, keeping the root.
+        return search_prediction(self._get_bot(state).mcts_search(state))
 
 
 def play(
@@ -109,7 +130,10 @@ def play(
 
 
 def main() -> None:
-    base.print_result(play())
+    args = base.parse_play_args("Play one career with the MCTS bot.", default_seed=42)
+    result = play(seed=args.seed)
+    base.print_result(result)
+    base.write_trace(result, args.trace)
 
 
 if __name__ == "__main__":

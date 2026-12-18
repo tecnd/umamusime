@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import dataclasses
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pyspiel
@@ -78,6 +79,47 @@ class FuturePlacements:
         return self
 
 
+@dataclasses.dataclass(frozen=True)
+class StateSnapshot:
+    """Everything needed to rebuild a DECISION-phase state by hand.
+
+    Stats are taken as already including this turn's event. The score is
+    derived from the stats, not entered. No validity checks are made.
+    """
+
+    turn: int
+    # speed, stamina, power, guts, wit, skill_points
+    stats: tuple[int, ...]
+    energy: int
+    # Successful uses of the speed, stamina, power, guts, wit facilities.
+    facility_uses: tuple[int, ...]
+    # One per support card slot, in deck order; placement is a training
+    # action index, or PLACEMENT_AWAY.
+    cards: tuple[CardState, ...]
+
+    def to_dict(self) -> JsonDict:
+        return {
+            "turn": self.turn,
+            "stats": list(self.stats),
+            "energy": self.energy,
+            "facility_uses": list(self.facility_uses),
+            "cards": [card._asdict() for card in self.cards],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> StateSnapshot:
+        return cls(
+            turn=int(data["turn"]),
+            stats=tuple(int(value) for value in data["stats"]),
+            energy=int(data["energy"]),
+            facility_uses=tuple(int(value) for value in data["facility_uses"]),
+            cards=tuple(
+                CardState(int(card["friendship"]), int(card["placement"]))
+                for card in data["cards"]
+            ),
+        )
+
+
 class UmaState(pyspiel.State):
     def __init__(
         self, game: UmaGame, state: pyspiel.StateStruct | JsonDict | None = None
@@ -144,6 +186,52 @@ class UmaState(pyspiel.State):
     @property
     def card_states(self) -> tuple[CardState, ...]:
         return self._card_states
+
+    @classmethod
+    def from_snapshot(cls, game: UmaGame, snapshot: StateSnapshot) -> UmaState:
+        """A DECISION-phase state built from hand-entered values.
+
+        Turn-start effects (events, races, placement resets) are not run:
+        the snapshot already reflects them.
+        """
+        state = cls(game)
+        state._turn = snapshot.turn
+        (
+            state._speed,
+            state._stamina,
+            state._power,
+            state._guts,
+            state._wit,
+            state._skill_points,
+        ) = snapshot.stats
+        state._energy = snapshot.energy
+        state._facility_uses = tuple(snapshot.facility_uses)
+        state._card_states = tuple(snapshot.cards)
+        state._placement_index = 0
+        state._phase = Phase.DECISION
+        state._pending_action = None
+        state._failed_race = None
+        state._last_training_failed = False
+        state._training_failures = []
+        state._future_placements = None
+        # Same total a played career reaches: the opening score of the five
+        # stats plus every skill point gained since the start.
+        state._score = float(
+            sum(stat_score(stat) for stat in snapshot.stats[:5])
+            + SKILL_POINT_WEIGHT * (snapshot.stats[5] - game.initial_stats[5])
+        )
+        state._last_reward = 0.0
+        return state
+
+    def to_snapshot(self) -> StateSnapshot:
+        """The values from_snapshot needs; meaningful in the DECISION phase."""
+        return StateSnapshot(
+            turn=self._turn,
+            stats=self.stats,
+            energy=self._energy,
+            facility_uses=self._facility_uses,
+            cards=self._card_states,
+        )
 
     def with_future_placements(self, future: FuturePlacements) -> UmaState:
         """A clone whose later turns use `future` instead of placement chance.
@@ -270,7 +358,10 @@ class UmaState(pyspiel.State):
     def chance_outcomes(self):
         assert self.is_chance_node()
         if self._phase == Phase.PLACEMENT:
-            return self.get_game().placement_outcomes[self._placement_index]
+            # A fresh list: OpenSpiel's MCTS shuffles the returned list in
+            # place, which would otherwise reorder the game's shared outcomes
+            # and make sampling depend on earlier searches.
+            return list(self.get_game().placement_outcomes[self._placement_index])
         assert self._pending_action is not None
         p_fail = self.failure_probability(self._pending_action)
         return [(CHANCE_FAIL, p_fail), (CHANCE_SUCCESS, 1.0 - p_fail)]
