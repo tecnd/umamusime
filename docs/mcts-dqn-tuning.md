@@ -118,6 +118,44 @@ For scale, `docs/mcts-sampled-futures-tuning.md` puts the
 sampled-futures MCTS bot at about 6170 on the first 48 seeds, at about
 50 s per game.
 
+## Larger budgets
+
+More simulations do not help this search. A minute per decision would
+be about 150,000 simulations, 500 times the shipped budget; 48 careers
+at that rate would take about 13 hours on four cores, so it was
+measured in two smaller steps, both with Torch evaluation.
+
+**Careers at 3,000 simulations (10×)** on the 48 tuning seeds: mean
+7027 against 7041 at 300, **−14 ± 65** (higher on 23, lower on 25),
++241 ± 75 over greedy DQN, 44 finished. About 68 s per game with
+three processes.
+
+**Single decisions at up to 30,000 simulations (100×).** States came
+from shipped-bot careers on the first four tuning seeds, every eighth
+decision from decision 4: 32 states. Each was searched 5 times at 300
+simulations, 3 times at 3,000, and once at 30,000 (about 10 s), with
+different search seeds.
+
+- 3,000 and 30,000 chose the same action at all 32 states.
+- 300 chose differently in 7 of 160 searches, at 3 of the states.
+- At those 3 states, the 30,000-simulation values put the action that
+  300 sometimes chose 6, 11, and 41 points below the best. Across all
+  32 states, the gap between the best and second-best action at
+  30,000 simulations had a median of 57 points.
+
+About 4% of decisions changing by tens of points is roughly 50 points
+over a 66-decision career, below the noise of a 48-seed comparison.
+That matches the career result.
+
+The reason is the one in "What the search actually does": the search
+almost never revisits a next-turn state, so it cannot plan more than
+one decision ahead. Extra simulations only average more sampled next
+turns for each root action, and 3,000 already pins those averages
+down. A larger budget would need a search that goes deeper through
+placements (grouping similar next-turn states, or many deep searches
+on sampled futures that vote) or a better value network to be worth
+spending.
+
 ## Caveats and not explored
 
 - One checkpoint. DQN training seeds differ by several hundred points
@@ -128,6 +166,8 @@ sampled-futures MCTS bot at about 6170 on the first 48 seeds, at about
 - A deeper tree needs the placement nodes handled: progressive
   widening, or values that average over placements. Stage 2 (training
   on the search's results) is the planned next step instead.
+- Budgets above 3,000 simulations were checked only on single
+  decisions, not on whole careers.
 
 ## Reproducing a game
 
