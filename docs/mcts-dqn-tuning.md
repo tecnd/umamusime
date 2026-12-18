@@ -18,7 +18,7 @@ network from the search's own results, is not built.
 | Chance during search | real chance outcomes, sampled (no sampled futures) |
 | Final choice | most visits, then the higher value |
 
-A game takes about 5.5 s with all four cores busy.
+A game takes about 7.5 s with all four cores busy.
 
 ## How the search works
 
@@ -93,6 +93,26 @@ Confirmation on 48 fresh seeds (below), shipped settings against
 greedy DQN: 7116 against 6690, **+426 ± 131**, higher on 35 and lower
 on 13. Every search career finished; greedy DQN finished 40 and died at
 Kikuka Sho once.
+
+### NumPy and Torch evaluation
+
+The rows above evaluated the network with a NumPy copy of its weights
+in float64. The shipped bot calls the Torch network directly, in
+float32, for simpler code. The two agree to within 0.0013 points on
+1,285 decision states and never pick a different best action, but the
+rounding still tips some close search choices, after which a career
+plays out differently. Re-measured with Torch:
+
+| Seeds | Greedy DQN | Torch | Diff vs DQN | Torch minus NumPy | Finished | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 48 tuning seeds | 6787 | 7041 | +254 ± 74 | −32 ± 19 (5 / 12) | 45 | 7.7 s |
+| 48 fresh seeds | 6690 | 7063 | +373 ± 132 | −53 ± 31 (3 / 15) | 48 | 7.5 s |
+
+Each Torch-minus-NumPy gap is under two standard errors, but both
+lean the same way: of the 35 careers that diverged, NumPy scored
+higher on 27. No cause was found. Torch also costs about 40% more
+time per game: about 45 µs more per network call, mostly building the
+tensor and Torch's per-call overhead, not the forward pass.
 
 For scale, `docs/mcts-sampled-futures-tuning.md` puts the
 sampled-futures MCTS bot at about 6170 on the first 48 seeds, at about

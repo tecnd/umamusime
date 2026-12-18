@@ -6,16 +6,15 @@ import torch
 from open_spiel.python.pytorch import dqn
 
 from umamusime.bots.base import advance_chance
-from umamusime.bots.mcts_dqn import MCTSDQNBot, QNetwork
+from umamusime.bots.mcts_dqn import MCTSDQNBot
 from umamusime.game import UmaGame
 from umamusime.state import UmaState
 
 SEED = 7
 
 
-def _network(game: UmaGame) -> tuple[torch.nn.Module, QNetwork]:
-    module = dqn.MLP(game.observation_tensor_size(), [16, 16], 6, seed=SEED)
-    return module, QNetwork(module)
+def _network(game: UmaGame) -> torch.nn.Module:
+    return dqn.MLP(game.observation_tensor_size(), [16, 16], 6, seed=SEED)
 
 
 def _decision_state(game: UmaGame, turns: int) -> UmaState:
@@ -28,20 +27,13 @@ def _decision_state(game: UmaGame, turns: int) -> UmaState:
     return state
 
 
-def test_numpy_network_matches_torch() -> None:
-    game = UmaGame()
-    module, network = _network(game)
-    observation = _decision_state(game, turns=8).observation_tensor()
-    with torch.inference_mode():
-        expected = module(torch.tensor([observation], dtype=torch.float32))[0]
-    np.testing.assert_allclose(network(observation), expected.numpy(), rtol=1e-5)
-
-
 def test_root_starts_from_network_estimates() -> None:
     game = UmaGame()
-    _, network = _network(game)
+    network = _network(game)
     state = _decision_state(game, turns=8)
-    q = network(state.observation_tensor())[state.legal_actions()]
+    with torch.inference_mode():
+        observation = torch.tensor([state.observation_tensor()], dtype=torch.float32)
+        q = network(observation)[0].numpy()[state.legal_actions()]
 
     bot = MCTSDQNBot(network, max_simulations=0)
     prediction = bot.predict(state.clone())
@@ -54,7 +46,7 @@ def test_root_starts_from_network_estimates() -> None:
 
 def test_search_visits_more_than_one_action() -> None:
     game = UmaGame()
-    _, network = _network(game)
+    network = _network(game)
     state = _decision_state(game, turns=8)
     bot = MCTSDQNBot(
         network, max_simulations=200, random_state=np.random.RandomState(SEED)
@@ -66,7 +58,7 @@ def test_search_visits_more_than_one_action() -> None:
 
 def test_bot_is_repeatable_for_a_seed() -> None:
     game = UmaGame()
-    _, network = _network(game)
+    network = _network(game)
     state = _decision_state(game, turns=5)
 
     def predict(seed: int):

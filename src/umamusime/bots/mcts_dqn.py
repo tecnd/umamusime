@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import math
 import pathlib
-from collections.abc import Sequence
 
 import numpy as np
+import torch
 from torch import nn
 
 from ..game import UmaGame
@@ -30,8 +30,8 @@ from . import base, dqn
 from .mcts_sampled_futures import sample_future_placements
 
 # On the 48 paired seeds of docs/mcts-tuning.md these beat greedy DQN on
-# the same checkpoint by +286 ± 72, and by +426 ± 131 on 48 fresh seeds,
-# at about 5.5 s per game. uct_c from 300 to 1000, sampled futures, and
+# the same checkpoint by +254 ± 74, and by +373 ± 132 on 48 fresh seeds,
+# at about 7.5 s per game. uct_c from 300 to 1000, sampled futures, and
 # 1000 simulations were all within noise. See docs/mcts-dqn-tuning.md.
 # Exploration weight, in score points, of the PUCT bonus.
 UCT_C = 1000.0
@@ -40,38 +40,17 @@ MAX_SIMULATIONS = 300
 PRIOR_TEMPERATURE = 50.0
 
 
-class QNetwork:
-    """A DQN Q-network's weights evaluated in NumPy.
+@torch.inference_mode()
+def _legal_q(network: nn.Module, state: UmaState) -> tuple[list[int], np.ndarray]:
+    """Legal actions and their Q-values; state must be a decision.
 
-    MCTS asks for one observation at a time, and Torch's per-call overhead
-    would dominate a network this small.
+    The network must be on the CPU. MCTS asks for one observation at a
+    time, so the call skips batching and indexes the result in NumPy.
     """
-
-    def __init__(self, module: nn.Module) -> None:
-        linears = [layer for layer in module.modules() if isinstance(layer, nn.Linear)]
-        if not linears:
-            raise ValueError("Q-network has no linear layers")
-        self._layers = tuple(
-            (
-                layer.weight.detach().cpu().numpy().T.astype(np.float64),
-                layer.bias.detach().cpu().numpy().astype(np.float64),
-            )
-            for layer in linears
-        )
-
-    def __call__(self, observation: Sequence[float]) -> np.ndarray:
-        hidden = np.asarray(observation, dtype=np.float64)
-        last = len(self._layers) - 1
-        for index, (weight, bias) in enumerate(self._layers):
-            hidden = hidden @ weight + bias
-            if index < last:
-                np.maximum(hidden, 0.0, out=hidden)
-        return hidden
-
-
-def _legal_q(network: QNetwork, state: UmaState) -> tuple[list[int], np.ndarray]:
     legal_actions = state.legal_actions()
-    return legal_actions, network(state.observation_tensor())[legal_actions]
+    observation = torch.tensor(state.observation_tensor(), dtype=torch.float32)
+    q_values = network(observation).numpy()
+    return legal_actions, q_values[legal_actions].astype(np.float64)
 
 
 def _priors(q: np.ndarray, temperature: float) -> np.ndarray:
@@ -121,7 +100,7 @@ class MCTSDQNBot:
 
     def __init__(
         self,
-        network: QNetwork,
+        network: nn.Module,
         *,
         uct_c: float = UCT_C,
         max_simulations: int = MAX_SIMULATIONS,
@@ -217,7 +196,7 @@ def load_bot(
 
     Raises FileNotFoundError when the checkpoint is missing.
     """
-    network = QNetwork(dqn.load_bot(checkpoint, game=game)._agent._q_network)
+    network = dqn.load_bot(checkpoint, game=game)._agent._q_network.cpu()
     return MCTSDQNBot(network, random_state=random_state, **kwargs)
 
 
