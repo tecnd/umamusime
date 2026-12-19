@@ -1,7 +1,7 @@
 import time
 from collections.abc import Callable
 
-from .bots import PlayResult, dqn, mcts, mcts_sampled_futures, random_bot
+from .bots import PlayResult, dqn, mcts, mcts_dqn, mcts_sampled_futures, random_bot
 from .calendar import calendar_label
 from .game import UmaGame
 from .state import UmaState
@@ -94,6 +94,8 @@ def main() -> None:
         lambda index: dqn.play(seed=_SEED + index)
     )
     _report("DQN", dqn_result, dqn_scores, dqn_best)
+    # Searches over the checkpoint DQN training just wrote.
+    _report_timed("MCTS over DQN", mcts_dqn.play)
 
 
 if __name__ == "__main__":
