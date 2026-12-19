@@ -16,8 +16,7 @@
   }
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
   header h1 { margin: 0; font-size: 17px; }
-  main { display: grid; grid-template-columns: minmax(380px, 470px) 1fr; gap: 16px; padding: 16px 20px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  main { max-width: 960px; margin: 0 auto; padding: 16px 20px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
   label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
@@ -28,16 +27,23 @@
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
   .grid { display: grid; gap: 8px; }
   .g2 { grid-template-columns: repeat(2, 1fr); }
-  .g3 { grid-template-columns: repeat(3, 1fr); }
   .g5 { grid-template-columns: repeat(5, 1fr); }
+  .g6 { grid-template-columns: repeat(6, 1fr); }
+  @media (max-width: 560px) { .g5, .g6 { grid-template-columns: repeat(3, 1fr); } }
+  .scroll { overflow-x: auto; }
+  .section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .section-head h2 { margin: 0; }
   table { border-collapse: collapse; width: 100%; }
   th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
   th { font-size: 12px; color: var(--muted); font-weight: 600; }
   .cards td { padding: 4px 6px; }
   .cards td:first-child { white-space: nowrap; }
   .cards small { color: var(--muted); }
-  .cards input { width: 80px; }
-  .cards select { min-width: 110px; }
+  .cards input[type=number] { width: 80px; }
+  .cards .place { padding: 0; text-align: center; }
+  .cards .place label { display: block; padding: 8px 6px; cursor: pointer; }
+  .cards .place label:hover { background: var(--accent-soft); }
+  .cards .place input { display: block; margin: 0 auto; width: 16px; height: 16px; cursor: pointer; }
   .bots { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   .bots label { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }
   .row { display: flex; gap: 8px; align-items: flex-end; }
@@ -65,68 +71,70 @@
 <body>
 <header><h1>Umamusime sandbox</h1></header>
 <main>
-  <div>
-    <section>
-      <h2>Bots</h2>
-      <div class="bots" id="bots"></div>
-      <p class="note" id="dqn-note"></p>
-      <div class="row" style="margin-top:10px">
-        <label style="flex:1">Search seed (blank = random)
-          <input type="number" id="seed" min="0" placeholder="random">
-        </label>
-        <button class="primary" id="run">Run</button>
-      </div>
-      <p class="error" id="error" hidden></p>
-    </section>
+  <section>
+    <h2>Stats</h2>
+    <div class="grid g6" id="stats"></div>
+  </section>
 
-    <section>
-      <h2>State</h2>
-      <div class="grid g3">
-        <label>Turn (0-based)<input type="number" id="turn" min="0"></label>
-        <label>Energy<input type="number" id="energy"></label>
-        <label>Skill points<input type="number" id="stat-5"></label>
-      </div>
-      <h2 style="margin-top:12px">Stats</h2>
-      <div class="grid g5" id="stats"></div>
-      <h2 style="margin-top:12px">Facility uses (successful trainings)</h2>
-      <div class="grid g5" id="uses"></div>
-    </section>
-
-    <section>
-      <h2>Support cards</h2>
+  <section>
+    <div class="section-head">
+      <h2>Characters</h2>
+      <button type="button" id="all-away">Set all to Away</button>
+    </div>
+    <div class="scroll">
       <table class="cards">
-        <thead><tr><th>Card</th><th>Friendship</th><th>Placement</th></tr></thead>
+        <thead><tr id="cards-head"></tr></thead>
         <tbody id="cards"></tbody>
       </table>
-    </section>
+    </div>
+  </section>
 
-    <section>
-      <h2>Load / export</h2>
-      <details>
-        <summary>Snapshot JSON (same format as the CLI)</summary>
-        <textarea id="json" spellcheck="false"></textarea>
-        <div class="row" style="margin-top:6px">
-          <button id="json-export">Copy form to JSON</button>
-          <button id="json-apply">Apply JSON to form</button>
-        </div>
-      </details>
-    </section>
-  </div>
+  <section>
+    <h2>State preview</h2>
+    <pre id="preview"></pre>
+  </section>
 
-  <div>
-    <section>
-      <h2>Results</h2>
-      <div id="results"><p class="note">Pick bots and press Run.</p></div>
-    </section>
-    <section>
-      <h2>State preview</h2>
-      <pre id="preview"></pre>
-    </section>
-  </div>
+  <section>
+    <h2>Run bots</h2>
+    <div class="row">
+      <label style="flex:0 1 220px">Search seed (blank = random)
+        <input type="number" id="seed" min="0" placeholder="random">
+      </label>
+    </div>
+    <div class="bots" id="bots" style="margin-top:10px"></div>
+    <p class="note" id="dqn-note"></p>
+    <button type="button" class="primary" id="run" style="margin-top:10px">Run</button>
+    <p class="error" id="error" role="alert" hidden></p>
+    <div class="scroll" id="results" style="margin-top:12px"><p class="note">Pick bots and press Run.</p></div>
+  </section>
+
+  <section>
+    <h2>Progression</h2>
+    <div class="grid g2">
+      <label>Turn (0-based)<input type="number" id="turn" min="0"></label>
+      <label>Energy<input type="number" id="energy"></label>
+    </div>
+    <h2 style="margin-top:12px">Facility uses (successful trainings)</h2>
+    <div class="grid g5" id="uses"></div>
+  </section>
+
+  <section>
+    <h2>Import / export</h2>
+    <details>
+      <summary>Snapshot JSON (same format as the CLI)</summary>
+      <textarea id="json" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button type="button" id="json-export">Copy form to JSON</button>
+        <button type="button" id="json-apply">Apply JSON to form</button>
+      </div>
+      <p class="error" id="json-error" role="alert" hidden></p>
+    </details>
+  </section>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const AWAY = 0; // Index of "away" in meta.placements.
 let meta = null;
 const title = (s) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
@@ -153,25 +161,54 @@ function buildForm() {
   $("dqn-note").textContent = meta.dqn_checkpoint_exists
     ? `DQN loads ${meta.dqn_checkpoint}.`
     : `No DQN checkpoint at ${meta.dqn_checkpoint}; selecting dqn will fail.`;
-  meta.stats.slice(0, 5).forEach((stat, i) => $("stats").appendChild(numberInput(`stat-${i}`, title(stat))));
+  meta.stats.forEach((stat, i) => $("stats").appendChild(numberInput(`stat-${i}`, title(stat))));
   meta.facilities.forEach((stat, i) => $("uses").appendChild(numberInput(`use-${i}`, title(stat))));
+  for (const text of ["Character", ...meta.placements.map(title), "Friendship"]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = text;
+    $("cards-head").appendChild(th);
+  }
+  [...$("cards-head").children].slice(1, -1).forEach((th) => { th.style.textAlign = "center"; });
   meta.cards.forEach((card, i) => {
     const row = document.createElement("tr");
     const name = document.createElement("td");
     name.innerHTML = `${card.name} <small>${card.main_stat}</small>`;
+    row.appendChild(name);
+    // One radio group per character: a single Tab stop, arrow keys to move.
+    meta.placements.forEach((where, value) => {
+      const cell = document.createElement("td");
+      cell.className = "place";
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = `place-${i}`;
+      radio.value = value;
+      radio.setAttribute("aria-label", `${card.name}: ${title(where)}`);
+      label.appendChild(radio);
+      cell.appendChild(label);
+      row.appendChild(cell);
+    });
     const friendship = document.createElement("td");
-    const fInput = document.createElement("input");
-    fInput.type = "number";
-    fInput.id = `friend-${i}`;
-    friendship.appendChild(fInput);
-    const placement = document.createElement("td");
-    const select = document.createElement("select");
-    select.id = `place-${i}`;
-    meta.placements.forEach((where, value) => select.add(new Option(title(where), value)));
-    placement.appendChild(select);
-    row.append(name, friendship, placement);
+    const input = document.createElement("input");
+    input.type = "number";
+    input.id = `friend-${i}`;
+    input.setAttribute("aria-label", `${card.name} friendship`);
+    friendship.appendChild(input);
+    row.appendChild(friendship);
     $("cards").appendChild(row);
   });
+}
+
+function setPlacement(card, placement) {
+  for (const radio of document.getElementsByName(`place-${card}`)) {
+    radio.checked = Number(radio.value) === placement;
+  }
+}
+
+function getPlacement(card) {
+  const radio = document.querySelector(`input[name="place-${card}"]:checked`);
+  return radio ? Number(radio.value) : AWAY;
 }
 
 const intOf = (id) => {
@@ -185,7 +222,7 @@ function readSnapshot() {
     stats: [0, 1, 2, 3, 4, 5].map((i) => intOf(`stat-${i}`)),
     energy: intOf("energy"),
     facility_uses: [0, 1, 2, 3, 4].map((i) => intOf(`use-${i}`)),
-    cards: meta.cards.map((_, i) => ({ friendship: intOf(`friend-${i}`), placement: intOf(`place-${i}`) })),
+    cards: meta.cards.map((_, i) => ({ friendship: intOf(`friend-${i}`), placement: getPlacement(i) })),
   };
 }
 
@@ -194,13 +231,13 @@ function writeSnapshot(s) {
   $("energy").value = s.energy;
   s.stats.forEach((v, i) => { $(`stat-${i}`).value = v; });
   s.facility_uses.forEach((v, i) => { $(`use-${i}`).value = v; });
-  s.cards.forEach((c, i) => { $(`friend-${i}`).value = c.friendship; $(`place-${i}`).value = c.placement; });
+  s.cards.forEach((c, i) => { $(`friend-${i}`).value = c.friendship; setPlacement(i, c.placement); });
   schedulePreview();
 }
 
-function showError(message) {
-  $("error").hidden = !message;
-  $("error").textContent = message || "";
+function showError(message, id = "error") {
+  $(id).hidden = !message;
+  $(id).textContent = message || "";
 }
 
 async function api(path, body) {
@@ -301,8 +338,12 @@ async function init() {
   meta = await api("/api/meta");
   buildForm();
   writeSnapshot(meta.default_snapshot);
-  document.querySelector("main > div").addEventListener("input", (event) => {
+  document.querySelector("main").addEventListener("input", (event) => {
     if (event.target.closest("#bots, #seed, #json")) return;
+    schedulePreview();
+  });
+  $("all-away").addEventListener("click", () => {
+    meta.cards.forEach((_, i) => setPlacement(i, AWAY));
     schedulePreview();
   });
   $("run").addEventListener("click", run);
@@ -310,8 +351,8 @@ async function init() {
     $("json").value = JSON.stringify(readSnapshot(), null, 2);
   });
   $("json-apply").addEventListener("click", () => {
-    try { showError(""); writeSnapshot(JSON.parse($("json").value)); }
-    catch (error) { showError(`Invalid JSON: ${error.message}`); }
+    try { showError("", "json-error"); writeSnapshot(JSON.parse($("json").value)); }
+    catch (error) { showError(`Invalid JSON: ${error.message}`, "json-error"); }
   });
 }
 
