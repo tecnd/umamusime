@@ -99,13 +99,6 @@ def create_app(checkpoint: pathlib.Path = _CHECKPOINT) -> FastAPI:
             "default_snapshot": career_snapshot(42, 0).to_dict(),
         }
 
-    @app.get("/api/example")
-    def example(seed: int, decision: int) -> dict[str, Any]:
-        try:
-            return career_snapshot(seed, decision).to_dict()
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-
     @app.post("/api/state")
     def state_text(request: StateRequest) -> dict[str, str]:
         return {"text": str(_state(request.snapshot, game))}
