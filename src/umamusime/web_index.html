@@ -102,12 +102,7 @@
 
     <section>
       <h2>Load / export</h2>
-      <div class="row">
-        <label>Career seed<input type="number" id="ex-seed" value="42" min="0"></label>
-        <label>Decision<input type="number" id="ex-decision" value="0" min="0"></label>
-        <button id="load-example">Load from random-bot career</button>
-      </div>
-      <details style="margin-top:12px">
+      <details>
         <summary>Snapshot JSON (same format as the CLI)</summary>
         <textarea id="json" spellcheck="false"></textarea>
         <div class="row" style="margin-top:6px">
@@ -307,16 +302,10 @@ async function init() {
   buildForm();
   writeSnapshot(meta.default_snapshot);
   document.querySelector("main > div").addEventListener("input", (event) => {
-    if (event.target.closest("#bots, #seed, #json, #ex-seed, #ex-decision")) return;
+    if (event.target.closest("#bots, #seed, #json")) return;
     schedulePreview();
   });
   $("run").addEventListener("click", run);
-  $("load-example").addEventListener("click", async () => {
-    showError("");
-    try {
-      writeSnapshot(await api(`/api/example?seed=${intOf("ex-seed")}&decision=${intOf("ex-decision")}`));
-    } catch (error) { showError(error.message); }
-  });
   $("json-export").addEventListener("click", () => {
     $("json").value = JSON.stringify(readSnapshot(), null, 2);
   });
