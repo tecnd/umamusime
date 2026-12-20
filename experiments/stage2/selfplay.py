@@ -1,6 +1,7 @@
 """Stage 2 of issue #37: learn a state-value network from search self-play.
 
-Experiment code, not part of the package. See experiments/stage2/HANDOFF.md.
+Experiment code, not part of the package. See
+docs/mcts-selfplay-tuning.md.
 
 The search is the shipped MCTS-over-DQN bot (umamusime.bots.mcts_dqn) with one
 change: when a value network V is given, a decision state is worth

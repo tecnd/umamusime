@@ -11,3 +11,6 @@ wheels/
 
 # Trained model checkpoints
 *.pt
+
+# Experiment outputs (experiments/stage2)
+runs/

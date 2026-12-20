@@ -1,4 +1,4 @@
-"""Multi-round self-play for stage 2 of issue #37. See HANDOFF.md.
+"""Multi-round self-play for stage 2 of issue #37. See docs/mcts-selfplay-tuning.md.
 
 Each round:
   1. play --careers self-play careers with the current bot (round 1: the
@@ -122,7 +122,23 @@ def main() -> None:
         default=20261218,
         help="root seed for self-play career seeds",
     )
+    p.add_argument(
+        "--start-round",
+        type=int,
+        default=1,
+        help="resume at this round, reading earlier rounds' V and data from --out",
+    )
+    p.add_argument(
+        "--skip-eval",
+        action="store_true",
+        help="only play and fit; score the rounds later with evaluate_rounds.py",
+    )
     args = p.parse_args()
+    if not 1 <= args.start_round <= args.rounds:
+        p.error("--start-round must be between 1 and --rounds")
+    for rnd in range(args.start_round, args.rounds + 1):
+        if args.start_round > 1 and (args.out / f"vnet_r{rnd}.pt").exists():
+            p.error(f"round {rnd} already exists in {args.out}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     summary = (args.out / "summary.jsonl").open("a")
@@ -140,7 +156,8 @@ def main() -> None:
     ]
     round_streams = np.random.SeedSequence(args.seed).spawn(args.rounds)
     torch.set_num_threads(min(8, args.procs))
-    torch.manual_seed(args.seed)
+    # A resumed run shuffles its fits differently from the run it continues.
+    torch.manual_seed(args.seed + args.start_round - 1)
     from umamusime.bots import dqn
 
     dqn_mlp = dqn.load_bot(pathlib.Path(args.checkpoint))._agent._q_network.cpu()
@@ -149,7 +166,9 @@ def main() -> None:
         args.procs, _init_worker, (args.checkpoint,)
     ) as pool:
         base_path = args.out / "eval_baseline.json"
-        if base_path.exists():
+        if args.skip_eval:
+            baseline = []
+        elif base_path.exists():
             baseline = json.loads(base_path.read_text())
         else:
             t = time.perf_counter()
@@ -168,12 +187,20 @@ def main() -> None:
         vpath = None
         net = selfplay.VNet(dqn_mlp)
         buffer: list[list[dict]] = []
-        for rnd in range(1, args.rounds + 1):
+        if args.start_round > 1:
+            last = args.start_round - 1
+            vpath = str(args.out / f"vnet_r{last}.pt")
+            net = selfplay.load_vnet(vpath)
+            for rnd in range(max(1, last - args.buffer_rounds + 2), last + 1):
+                with (args.out / f"data_r{rnd}.pkl").open("rb") as f:
+                    buffer.append(pickle.load(f))
+        for rnd in range(args.start_round, args.rounds + 1):
             rng = np.random.default_rng(round_streams[rnd - 1])
             seeds = [int(s) for s in rng.integers(0, 2**32, args.careers)]
             t = time.perf_counter()
             careers = _run(pool, seeds, vpath, args.sims, True)
-            pickle.dump(careers, (args.out / f"data_r{rnd}.pkl").open("wb"))
+            with (args.out / f"data_r{rnd}.pkl").open("wb") as f:
+                pickle.dump(careers, f)
             record(
                 {
                     "stage": "selfplay",
@@ -217,6 +244,9 @@ def main() -> None:
             vpath = str(args.out / f"vnet_r{rnd}.pt")
             torch.save(net.state_dict(), vpath)
             fit_s = round(time.perf_counter() - t)
+            if args.skip_eval:
+                record({"stage": "fit", "round": rnd, "fit_s": fit_s})
+                continue
 
             t = time.perf_counter()
             rows = _strip(_run(pool, eval_seeds, vpath, args.eval_sims, False))

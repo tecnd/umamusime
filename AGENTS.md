@@ -2,7 +2,7 @@
 
 ## Project
 
-Umamusime is a Python 3.11/OpenSpiel implementation of a simplified, single-player Umamusume career. The project uses `uv` for Python, dependency, environment, and command management. `docs/rules.md` is the detailed gameplay specification; keep it synchronized with behavior changes. `docs/mcts-tuning.md` records how the shipped MCTS parameters were chosen, `docs/mcts-sampled-futures-tuning.md` does the same for the sampled-futures MCTS bot, `docs/mcts-dqn-tuning.md` for the MCTS-over-DQN bot, and `docs/dqn-tuning.md` does the same for the DQN observation and hyperparameters.
+Umamusime is a Python 3.11/OpenSpiel implementation of a simplified, single-player Umamusume career. The project uses `uv` for Python, dependency, environment, and command management. `docs/rules.md` is the detailed gameplay specification; keep it synchronized with behavior changes. `docs/mcts-tuning.md` records how the shipped MCTS parameters were chosen, `docs/mcts-sampled-futures-tuning.md` does the same for the sampled-futures MCTS bot, `docs/mcts-dqn-tuning.md` for the MCTS-over-DQN bot, `docs/mcts-selfplay-tuning.md` for the stage 2 self-play value network, and `docs/dqn-tuning.md` does the same for the DQN observation and hyperparameters.
 
 ## Setup and checks
 
@@ -39,6 +39,7 @@ Useful entry points:
 - `src/umamusime/bots/` contains human, random, MCTS, sampled-futures MCTS, DQN, and MCTS-over-DQN players built on `base.play()`; `compare.py` benchmarks selected bots on paired career seeds.
 - `src/umamusime/sandbox.py` is the sandbox CLI; `explain_bots()` and `format_reports()` are the reusable core. `src/umamusime/web.py` (FastAPI) serves `web_index.html` and a JSON API (`/api/meta`, `/api/state`, `/api/example`, `/api/explain`) over it.
 - `docs/rules.md` is the gameplay specification; `docs/mcts-tuning.md`, `docs/mcts-sampled-futures-tuning.md`, `docs/mcts-dqn-tuning.md`, and `docs/dqn-tuning.md` explain the shipped MCTS, sampled-futures MCTS, MCTS-over-DQN, and DQN parameters.
+- `experiments/stage2/` trains a value network on MCTS-over-DQN self-play (`loop.py`) and scores its rounds (`evaluate_rounds.py`). It is experiment code outside the package, not a shipped bot; `docs/mcts-selfplay-tuning.md` has the results and commands. Outputs go in the ignored `runs/`.
 - `typings/pyspiel.pyi` supplies local OpenSpiel types for ty and is excluded as project source.
 
 ## Conventions and pitfalls
