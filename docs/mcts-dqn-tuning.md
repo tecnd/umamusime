@@ -2,8 +2,9 @@
 
 `bots/mcts_dqn.py` is stage 1 of an AlphaZero-style bot (issue #37):
 a PUCT search whose priors and leaf values come from the trained DQN
-checkpoint. Nothing trains the network here. Stage 2, training a
-network from the search's own results, is not built.
+checkpoint. Nothing trains the network here. Stage 2
+(`bots/mcts_selfplay.py`, `docs/mcts-selfplay-tuning.md`) trains a value
+network on the search's own games and scores about 145 points higher.
 
 ## Shipped settings
 
@@ -164,8 +165,9 @@ spending.
 - The prior temperature (50) was not swept beyond comparing it with a
   uniform prior.
 - A deeper tree needs the placement nodes handled: progressive
-  widening, or values that average over placements. Stage 2 (training
-  on the search's results) is the planned next step instead.
+  widening, or values that average over placements. Stage 2
+  (`docs/mcts-selfplay-tuning.md`) kept this one-decision search and
+  improved its value instead.
 - Budgets above 3,000 simulations were checked only on single
   decisions, not on whole careers.
 

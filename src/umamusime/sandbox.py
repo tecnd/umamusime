@@ -30,6 +30,7 @@ from .bots.dqn import _CHECKPOINT, load_bot
 from .bots.mcts import MCTSBot
 from .bots.mcts_dqn import load_bot as load_mcts_dqn_bot
 from .bots.mcts_sampled_futures import SampledFuturesMCTSBot
+from .bots.mcts_selfplay import load_bot as load_mcts_selfplay_bot
 from .bots.random_bot import RandomBot
 from .game import UmaGame
 from .rng import split_rngs
@@ -46,6 +47,10 @@ BOT_FACTORIES: Mapping[str, BotFactory] = {
     "dqn": lambda rng, game, checkpoint: load_bot(checkpoint, game=game),
     "mcts_dqn": lambda rng, game, checkpoint: load_mcts_dqn_bot(
         checkpoint, game=game, random_state=rng
+    ),
+    # Loads its own checkpoint, which holds the DQN it was trained with.
+    "mcts_selfplay": lambda rng, game, checkpoint: load_mcts_selfplay_bot(
+        random_state=rng
     ),
 }
 # Bots that load the DQN checkpoint and fail without it.
@@ -72,7 +77,7 @@ def explain_bots(
     Every bot gets its own search RandomState from `seed`, so a bot's result
     does not depend on which other bots were selected or their order.
     Raises FileNotFoundError for a CHECKPOINT_BOTS bot when the checkpoint is
-    missing.
+    missing, and for mcts_selfplay when its own checkpoint is.
     """
     unknown = [name for name in names if name not in BOT_FACTORIES]
     if unknown:
