@@ -1,7 +1,18 @@
+import functools
+import pathlib
+import tempfile
 import time
 from collections.abc import Callable
 
-from .bots import PlayResult, dqn, mcts, mcts_dqn, mcts_sampled_futures, random_bot
+from .bots import (
+    PlayResult,
+    dqn,
+    mcts,
+    mcts_dqn,
+    mcts_sampled_futures,
+    mcts_selfplay,
+    random_bot,
+)
 from .calendar import calendar_label
 from .game import UmaGame
 from .state import UmaState
@@ -88,14 +99,21 @@ def main() -> None:
     ):
         _report_timed(name, play_bot)
 
-    train_s = dqn.train()
-    print(f"DQN train time: {train_s:.1f}s")
-    dqn_result, dqn_scores, dqn_best = _best_of(
-        lambda index: dqn.play(seed=_SEED + index)
-    )
-    _report("DQN", dqn_result, dqn_scores, dqn_best)
-    # Searches over the checkpoint DQN training just wrote.
-    _report_timed("MCTS over DQN", mcts_dqn.play)
+    # A temporary checkpoint, so the committed one is not overwritten.
+    with tempfile.TemporaryDirectory() as directory:
+        checkpoint = pathlib.Path(directory) / "dqn.pt"
+        train_s = dqn.train(checkpoint=checkpoint)
+        print(f"DQN train time: {train_s:.1f}s")
+        dqn_result, dqn_scores, dqn_best = _best_of(
+            lambda index: dqn.play(checkpoint=checkpoint, seed=_SEED + index)
+        )
+        _report("DQN", dqn_result, dqn_scores, dqn_best)
+        # Searches over the checkpoint DQN training just wrote.
+        _report_timed(
+            "MCTS over DQN", functools.partial(mcts_dqn.play, checkpoint=checkpoint)
+        )
+    # Uses its own committed checkpoint, not the DQN trained above.
+    _report_timed("MCTS self-play", mcts_selfplay.play)
 
 
 if __name__ == "__main__":

@@ -2,9 +2,9 @@
 
 `bots/mcts_dqn.py` is stage 1 of an AlphaZero-style bot (issue #37):
 a PUCT search whose priors and leaf values come from the trained DQN
-checkpoint. Nothing trains the network here. Stage 2 trains a
-value network on the search's own games; it gained about +145 points and
-is not shipped (`docs/mcts-selfplay-tuning.md`).
+checkpoint. Nothing trains the network here. Stage 2
+(`bots/mcts_selfplay.py`, `docs/mcts-selfplay-tuning.md`) trains a value
+network on the search's own games and scores about 145 points higher.
 
 ## Shipped settings
 

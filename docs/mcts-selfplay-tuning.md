@@ -1,17 +1,20 @@
-# Self-play value network tuning (stage 2)
+# MCTS self-play tuning
 
-Stage 2 of issue #37 trains a state-value network V(s) on the search's
-own games and uses it in place of the DQN's value inside the stage 1
-search (`bots/mcts_dqn.py`, `docs/mcts-dqn-tuning.md`). Several rounds
-are played, each with the latest V.
+`bots/mcts_selfplay.py` is stage 2 of issue #37. It trains a state-value
+network V(s) on the search's own games and uses it in place of the DQN's
+value inside the stage 1 search (`bots/mcts_dqn.py`,
+`docs/mcts-dqn-tuning.md`). Training runs in rounds, each playing with
+the latest V.
 
 **Result:** search with V beats search over the DQN by about +145
-points (2%), and the gain levels off at around round 9. Nothing here is
-shipped as a bot. The training code is in `experiments/stage2/`.
+points (2%), and the gain levels off at around round 9. The committed
+`mcts_selfplay_checkpoint.pt` is run A's V after round 15 (+132 ± 13),
+bundled with the DQN it was trained with. Round 15 was used because it is
+the last, not because it scored best.
 
 ## How the search uses V
 
-`HybridBot` in `selfplay.py` is the stage 1 search with one change:
+`MCTSSelfPlayBot` is the stage 1 search with one change:
 
 - a decision state is worth score so far + V(s), where V predicts the
   score still to come;
@@ -43,15 +46,15 @@ baselines here.
 | Round 1 only | first fits actual remaining scores, 120 epochs |
 | Optimizer | Adam, learning rate 3e-4, batch 256, best validation epoch kept |
 
-These are the `loop.py` defaults. Only the target was compared with
+These are the `SelfPlayConfig` defaults. Only the target was compared with
 alternatives, in the one-round trials. The rest were never swept.
 
 ## Results over 15 rounds
 
 Two DQN checkpoints, one self-play run each: A is training seed 42, B is
 seed 3795622483. Every player faced the same 800 fresh careers
-(`leveloff_seeds.txt`). `±` is the standard error of the paired
-per-seed differences.
+(drawn with `secrets.randbits(32)`). `±` is the standard error of the
+paired per-seed differences.
 
 Baselines: A scored 7119 and finished 689 of 800; B scored 7058 and
 finished 731.
@@ -107,11 +110,11 @@ Growth of a few points per round can't be ruled out.
 
 ### Earlier checks on 400 seeds
 
-Before the runs were extended, rounds 1–5 were scored on the 400 seeds
-in `eval_seeds.txt`. A's round 4 was then replayed on 400 fresh seeds,
+Before the runs were extended, rounds 1–5 were scored on 400 seeds,
+set 1. A's round 4 was then replayed on 400 fresh seeds,
 because it had been picked as the highest.
 
-| Comparison | A, `eval_seeds.txt` | A, fresh seeds | B, `eval_seeds.txt` |
+| Comparison | A, set 1 | A, fresh seeds | B, set 1 |
 | --- | --- | --- | --- |
 | Round 1 vs baseline | +84 ± 22 | +48 ± 18 | +117 ± 23 |
 | Round 4 vs baseline | +98 ± 23 | +113 ± 17 | +133 ± 23 |
@@ -160,43 +163,28 @@ These came first, on another machine with its own seed 42 checkpoint:
 - **Resumed runs.** Both runs were stopped and resumed after rounds 5
   and 10. Career seeds are unaffected, but fitting shuffles differ from
   those of one uninterrupted run.
+- **Moved code.** These results came from experiment scripts that
+  were then moved into the bot module. The module reproduces their careers
+  and, on a small three-round run, their trained weights exactly.
 
-## Reproducing
+## Training and playing
 
-Train a checkpoint first with `uv run python -m umamusime.bots.dqn`
-(seed 42). For another seed, call `dqn.train` with
-`dataclasses.replace(dqn.CONFIG, seed=...)` and its own `checkpoint`
-path. Retraining on another machine may give different weights, so
-always compare against a baseline played with the same checkpoint.
-
-```bash
-# Smoke test, under a minute
-uv run python experiments/stage2/loop.py --out runs/smoke --rounds 2 --careers 8 --sims 50 --eval-sims 50 --eval-count 16 --epochs 3 --first-epochs 3 --inner-rounds 2
-
-# Train 15 rounds, then score them all on the 800 seeds
-uv run python experiments/stage2/loop.py --out runs/a --checkpoint dqn_checkpoint.pt --rounds 15 --skip-eval
-uv run python experiments/stage2/evaluate_rounds.py --out runs/leveloff --run runs/a=dqn_checkpoint.pt --rounds 15 --seeds experiments/stage2/leveloff_seeds.txt
+```python
+bot = mcts_selfplay.load_bot(random_state=split_rngs(seed).bot_rng)
+result = base.play(bot, seed=seed)
 ```
 
-Repeat `--run DIR=CHECKPOINT` to score several runs together. Without
-`--seeds`, `evaluate_rounds.py` draws fresh ones. `loop.py` extends a
-finished run with `--start-round K --rounds N`, and
-`evaluate_rounds.py` skips players it has already scored.
+`mcts_selfplay.train()` trains V over `dqn_checkpoint.pt` and overwrites
+`mcts_selfplay_checkpoint.pt` after every round; pass `checkpoint=` to
+write elsewhere. `python -m umamusime.bots.mcts_selfplay` trains only if
+the checkpoint is missing. On an 8-core Ryzen 7 5800X with 16 processes,
+a round took about 12.5 minutes: 11.5 of self-play and 1 of fitting. All
+15 take about 3 hours.
 
-On an 8-core Ryzen 7 5800X with 16 processes, a round took about 11.5
-minutes of self-play and 1 minute of fitting, and scoring one player on
-800 seeds took about 9.5 minutes. Outputs go in `runs/`, which is
-git-ignored; self-play data is about 45 MB per 1,000 careers.
+Keep V with its own DQN. Pairing V with another DQN was not tested, which
+is why the checkpoint holds both. Retraining on another machine may give
+different weights, so compare a new checkpoint against a baseline played
+with the same DQN: `MCTSSelfPlayBot(q_network, None)`.
 
-## Files
-
-In `experiments/stage2/`:
-
-- `selfplay.py`: V, the search that uses it, career recording, fitting.
-- `loop.py`: the multi-round training loop.
-- `evaluate_rounds.py`: scores every round on shared seeds and compares
-  blocks.
-- `eval_seeds.txt`: the 400 seeds `loop.py` scores each round on.
-- `leveloff_seeds.txt`: the 800 seeds of the 15-round results.
-
-Both seed files were drawn with `secrets.randbits(32)`.
+The evaluation scripts and the seed files (400 and 800 seeds) are in git
+history, in `experiments/stage2/` at commit `d6e4ed1` (PR #45).
