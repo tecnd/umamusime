@@ -36,8 +36,7 @@ Two sources of noise make DQN tuning easy to get wrong.
   seeds can differ by several hundred points.
 - **Careers.** One career's score varies by about as much again.
 
-A single `compare.py` run, which plays three careers from one
-checkpoint, can't tell two configs apart.
+A few careers from one checkpoint can't tell two configs apart.
 
 So we trained every candidate from scratch on several training seeds
 and scored each run greedily on a shared block of 200 careers. The
@@ -238,5 +237,5 @@ two runs scored within a few points of each other on 300 careers.
 - **Training seeds now agree closely.** Most of the remaining spread
   is from career to career: a single greedy career still varies by
   several hundred points.
-- **Read `compare.py` with care.** Its three careers show what the
-  bot does, not how good it is.
+- **Read a few careers with care.** They show what the bot does, not how
+  good it is.
