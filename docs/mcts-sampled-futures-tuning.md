@@ -25,7 +25,7 @@ flowchart TD
     F --> G[10 uniform random rollouts to the end of the career<br/>using the rolled placements]
     G --> H[Back up the mean score]
     H --> D
-    D -->|done| I[Play the most visited root action]
+    D -->|done| I[Play the most visited root action,<br/>or a proven one worth more]
     I --> J[Real fail roll and real placements for the next turn]
     J --> A
 ```
