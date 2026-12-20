@@ -203,6 +203,18 @@ A 48-turn cutoff matched no cutoff on all 32 seeds in that run.
 simulations was about half the wall time and not clearly worse on 32
 seeds; the run that was kept used 100.
 
+## Final choice
+
+The bot plays the most visited root action, unless an action with a proven
+final score has a higher value. OpenSpiel's own `best_child()` is not used:
+it ranks any proven positive score above every unproven action, which suits
+win/loss games. Here all scores are positive, so on the last turn, or before
+a race that ends the career, it took an action with a certain final score
+over a better one with a small fail chance, whatever the visits said. `solve=False` does not avoid that, because terminal nodes are
+marked proven either way. The sampled-futures bot shares this rule. The
+benchmarks in this document and in `mcts-sampled-futures-tuning.md` were
+run with the old `best_child()` choice.
+
 ## Reproducing a game
 
 The sweep harness is not in the repo. One game is:
