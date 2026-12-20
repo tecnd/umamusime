@@ -59,19 +59,46 @@ class FastRolloutEvaluator(openspiel_mcts.RandomRolloutEvaluator):
         return [total / self.n_rollouts]
 
 
+def _mean_value(node: openspiel_mcts.SearchNode) -> float:
+    return node.total_reward / node.explore_count
+
+
+def _choose_child(root: openspiel_mcts.SearchNode) -> openspiel_mcts.SearchNode:
+    """The most visited child, unless a proven child has a higher value.
+
+    OpenSpiel's best_child() ranks any child with a proven positive outcome
+    above every unproven one, which suits win/loss games. Scores here are
+    always positive, so on the last turn, or before a race that ends the
+    career, it would take any action with a certain final score over a better
+    one with a small fail chance. Proven children stop being
+    visited, so they are compared by value instead of visits.
+    """
+    visited = [child for child in root.children if child.explore_count]
+    proven = [child for child in visited if child.outcome is not None]
+    unproven = [child for child in visited if child.outcome is None]
+    candidates = []
+    if unproven:
+        candidates.append(
+            max(unproven, key=lambda c: (c.explore_count, c.total_reward))
+        )
+    if proven:
+        candidates.append(max(proven, key=_mean_value))
+    return max(candidates, key=_mean_value)
+
+
 def search_prediction(root: openspiel_mcts.SearchNode) -> base.Prediction:
     """Prediction from an OpenSpiel MCTS root: visit counts and mean values.
 
-    Picks the same action as MCTSBot.step, which takes root.best_child().
+    The choice differs from MCTSBot.step; see _choose_child.
     """
     return base.Prediction(
-        action=int(root.best_child().action),
+        action=int(_choose_child(root).action),
         values={
             "visits": {
                 int(child.action): float(child.explore_count) for child in root.children
             },
             "value": {
-                int(child.action): child.total_reward / child.explore_count
+                int(child.action): _mean_value(child)
                 for child in root.children
                 if child.explore_count
             },
@@ -115,7 +142,7 @@ class MCTSBot:
         return self._bot
 
     def predict(self, state: UmaState) -> base.Prediction:
-        # Same search and choice as MCTSBot.step, keeping the root.
+        # Same search as MCTSBot.step, keeping the root for our own choice.
         return search_prediction(self._get_bot(state).mcts_search(state))
 
 
