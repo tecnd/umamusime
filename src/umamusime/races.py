@@ -30,7 +30,7 @@ DEFAULT_RACES: tuple[CareerRace, ...] = (
     CareerRace(71, "Arima Kinen", 523, 724),
     CareerRace(73, "URA Finale Qualifier", 522, 519),
     CareerRace(75, "URA Finale Semifinal", 539, 614),
-    CareerRace(77, "URA Finale Finals", 580, 670),
+    CareerRace(77, "URA Finale Finals", 800, 800),
 )
 
 DEFAULT_EVENTS: tuple[TurnEvent, ...] = (

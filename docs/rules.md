@@ -25,7 +25,7 @@ The race list is passed directly as `UmaGame(races=...)`: a sequence of `CareerR
 | 71 | Year 3, Late December | Arima Kinen | 523 | 724 |
 | 73 | Finale 2 | URA Finale Qualifier | 522 | 519 |
 | 75 | Finale 4 | URA Finale Semifinal | 539 | 614 |
-| 77 | Finale 6 | URA Finale Finals | 580 | 670 |
+| 77 | Finale 6 | URA Finale Finals | 800 | 800 |
 
 Finale 1, 3, and 5 are normal training turns.
 
