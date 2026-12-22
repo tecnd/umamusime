@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, SupportsIndex, SupportsInt
 
 import pyspiel
 from tabulate import tabulate
@@ -34,6 +34,7 @@ from .calendar import (
     SUMMER_CAMP_TURNS,
     calendar_label,
 )
+from .observer import UmaObserver
 from .races import CareerRace
 from .scoring import MAX_STAT, MIN_STAT, SKILL_POINT_WEIGHT, stat_score
 from .training import (
@@ -540,6 +541,21 @@ class UmaState(pyspiel.State):
 
     def returns(self):
         return [self._score]
+
+    def observation_tensor(self, player: SupportsInt | SupportsIndex | None = None):
+        """Same result as OpenSpiel's own method, in under half the time.
+
+        OpenSpiel asks for the tensor's size first, and for a Python game that
+        builds and observes a new initial state on every call.
+        """
+        if player is None:
+            player = self.current_player()
+        if int(player) != 0:
+            # No such player, or no decision to observe: OpenSpiel's error.
+            return super().observation_tensor(player)
+        observer = UmaObserver()
+        observer.set_from(self, player)
+        return observer.tensor.tolist()
 
     def _support_lines_for(self, action: int) -> list[str]:
         cards = self.get_game().cards
