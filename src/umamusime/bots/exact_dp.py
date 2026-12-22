@@ -209,7 +209,7 @@ def _continuation(
     value: Value,
 ) -> torch.Tensor:
     """Score gained by one decision per row, plus the value of what follows."""
-    after, rewards, alive = model.step(turn, rows, actions, subsets, success)
+    after, rewards, alive, _ = model.step(turn, rows, actions, subsets, success)
     following = model.next_turn[turn]
     if following == MAX_TURNS:
         return rewards
@@ -435,13 +435,7 @@ def _play_careers(
     turn = state.turn
     while turn < MAX_TURNS and len(rows):
         seen[turn] = rows
-        placements = torch.stack(
-            [
-                torch.multinomial(p, len(rows), replacement=True, generator=generator)
-                for p in model.placement_probabilities
-            ],
-            dim=1,
-        )
+        placements = model.sample_placements(len(rows), generator)
         subsets = model.subsets(placements)
         if max_noise is None:
             actions = _random_build(
@@ -457,7 +451,7 @@ def _play_careers(
         attending = subsets.gather(1, actions[:, None].long())[:, 0]
         chance = model.failure_chance(turn, rows, actions, attending)
         success = torch.rand(len(rows), generator=generator) >= chance
-        rows, rewards, alive = model.step(
+        rows, rewards, alive, _ = model.step(
             turn, rows, actions, attending, success, gates=gates
         )
         scores[playing] += rewards

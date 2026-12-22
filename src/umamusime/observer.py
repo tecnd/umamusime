@@ -39,11 +39,14 @@ _OBSERVATION_SIZE = (
 
 # Largest single-training gain is well under this (level 5 speed with a full
 # rainbow deck is about 45 speed and 20 skill points).
-_GAIN_SCALE = 60.0
-_ENERGY_SCALE = float(STARTING_ENERGY // 2)
+GAIN_SCALE = 60.0
+ENERGY_SCALE = float(STARTING_ENERGY // 2)
 
 
 class UmaObserver:
+    # BatchModel.observations() builds the same tensor for many careers at once;
+    # change both together.
+
     def __init__(self, params=None):
         if params:
             raise ValueError(f"Observation parameters not supported; passed {params}")
@@ -109,9 +112,9 @@ class UmaObserver:
     def _set_training(self, state: UmaState, action: int, offset: int) -> None:
         gains = state.training_gains(action)
         for index, gain in enumerate(gains):
-            self.tensor[offset + index] = gain / _GAIN_SCALE
+            self.tensor[offset + index] = gain / GAIN_SCALE
         self.tensor[offset + NUM_STATS] = state.failure_probability(action)
-        self.tensor[offset + NUM_STATS + 1] = state.energy_delta(action) / _ENERGY_SCALE
+        self.tensor[offset + NUM_STATS + 1] = state.energy_delta(action) / ENERGY_SCALE
         self.tensor[offset + NUM_STATS + 2] = len(state.attending(action)) / NUM_CARDS
 
     def _set_rainbows(self, state: UmaState, offset: int) -> None:

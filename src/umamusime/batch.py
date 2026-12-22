@@ -1,4 +1,4 @@
-"""A batched copy of the turn rules, for planners that need millions of turns.
+"""A batched copy of the turn rules and observation, for millions of turns.
 
 UmaState plays one career a node at a time. BatchModel applies whole turns to
 many careers at once. It relies on two properties of the rules:
@@ -19,7 +19,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import itertools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 
@@ -31,9 +31,11 @@ from .actions import (
     PLACEMENT_AWAY,
     REST_ACTION,
     TRAINING_ACTIONS,
+    TRAINING_FOR_STAT,
     WIT_ACTION,
 )
 from .calendar import MAX_TURNS, SUMMER_CAMP_TURNS
+from .observer import ENERGY_SCALE, GAIN_SCALE
 from .scoring import MAX_STAT, MIN_STAT, SKILL_POINT_WEIGHT, stat_score
 from .state import CardState, StateSnapshot, UmaState
 from .training import (
@@ -43,6 +45,7 @@ from .training import (
     MAX_FACILITY_LEVEL,
     MAX_FRIENDSHIP,
     RAINBOW_FRIENDSHIP,
+    STARTING_ENERGY,
     TRAINING_ENERGY,
     USES_PER_FACILITY_LEVEL,
     train_failure_chance,
@@ -77,6 +80,18 @@ class TurnStart:
     stamina: int = 0
     # Minimum speed and stamina, on a race turn.
     gate: tuple[int, int] | None = None
+
+
+class Step(NamedTuple):
+    """One decision per row, played up to the next decision turn."""
+
+    rows: torch.Tensor
+    # Score gained.
+    rewards: torch.Tensor
+    # Whether the career passed the races on the way.
+    alive: torch.Tensor
+    # Skill points gained. Rows leave them out, and rewards include them.
+    skill_points: torch.Tensor
 
 
 class BatchModel:
@@ -138,6 +153,7 @@ class BatchModel:
             dtype=torch.float32,
         )
         self._prepare_layouts()
+        self._prepare_observations()
 
     # ----- Tables ----------------------------------------------------------
 
@@ -202,6 +218,36 @@ class BatchModel:
                 ((layouts == action) * self._bits[:-1]).sum(1)
                 for action in sorted(TRAINING_ACTIONS)
             ]
+        )
+
+    def _prepare_observations(self) -> None:
+        """Per turn: how far off the next race is, and the race stats to reach."""
+        next_races = []
+        for turn in range(MAX_TURNS):
+            upcoming = [race for race in self.game.races if race.turn >= turn]
+            if upcoming:
+                race = upcoming[0]
+                hardest = max(race.min_stamina for race in upcoming)
+                next_races.append(
+                    (race.turn - turn, race.min_speed, race.min_stamina, hardest)
+                )
+            else:
+                next_races.append(None)
+        self._next_races = tuple(next_races)
+        self._cards_at = torch.tensor(
+            [mask.bit_count() for mask in range(NUM_SUBSETS)], dtype=torch.int32
+        )
+        # Per facility, the cards whose specialty it is.
+        self._specialists = torch.tensor(
+            [
+                sum(
+                    1 << index
+                    for index, card in enumerate(self.game.cards)
+                    if TRAINING_FOR_STAT[card.main_stat] == action
+                )
+                for action in sorted(TRAINING_ACTIONS)
+            ],
+            dtype=torch.int32,
         )
 
     def fingerprint(self) -> str:
@@ -297,10 +343,18 @@ class BatchModel:
         actions: torch.Tensor,
         subsets: torch.Tensor,
     ) -> torch.Tensor:
-        after = self._energy_after(turn, rows, actions, subsets)
+        return self._chance_at(
+            actions, self._energy_after(turn, rows, actions, subsets)
+        )
+
+    def _chance_at(
+        self, actions: torch.Tensor, energy_after: torch.Tensor
+    ) -> torch.Tensor:
         # The chance is 0 or 1 well inside the table, whatever energy is entered.
         last = self._fail_chance.shape[1] - 1
-        return self._fail_chance[actions, (after + _ENERGY_OFFSET).clamp(0, last)]
+        return self._fail_chance[
+            actions, (energy_after + _ENERGY_OFFSET).clamp(0, last)
+        ]
 
     def training_gains(
         self,
@@ -322,13 +376,12 @@ class BatchModel:
         success: torch.Tensor,
         *,
         gates: bool = True,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> Step:
         """Play one decision per row, up to the next decision turn.
 
-        `subsets` is the mask of cards attending each row's action. Returns
-        the rows at next_turn[turn], the score gained, and whether each career
-        passed the races on the way. gates=False skips those checks, to see
-        turns a failing career would never reach.
+        `subsets` is the mask of cards attending each row's action. The
+        returned rows are at next_turn[turn]. gates=False skips the race
+        checks, to see turns a failing career would never reach.
         """
         gains = torch.where(
             success[:, None],
@@ -369,9 +422,93 @@ class BatchModel:
         rewards = rewards + (
             self.stat_scores[scored] - self.stat_scores[rows[:, STATS]]
         ).sum(1)
-        return after, rewards, alive
+        return Step(after, rewards, alive, gains[:, 5])
+
+    # ----- Observations ----------------------------------------------------
+
+    def observations(
+        self,
+        turn: int,
+        rows: torch.Tensor,
+        skill_points: torch.Tensor,
+        placements: torch.Tensor,
+    ) -> torch.Tensor:
+        """UmaObserver's tensor for every row, with its cards placed.
+
+        `placements` is (rows, cards). The values are exactly equal to
+        UmaState.observation_tensor(); change both together.
+        """
+        count = len(rows)
+        trainings = torch.arange(1, NUM_FACILITIES + 1)
+        attending = self.subsets(placements)[:, 1:]
+        rainbows = self._rainbows(rows)[:, None]
+        if SUMMER_CAMP_TURNS[turn]:
+            levels = torch.full((count, NUM_FACILITIES), MAX_FACILITY_LEVEL - 1)
+        else:
+            levels = rows[:, USES] // USES_PER_FACILITY_LEVEL
+            levels = levels.clamp(0, MAX_FACILITY_LEVEL - 1)
+
+        base = torch.cat(
+            [
+                torch.full((count, 1), turn / MAX_TURNS),
+                rows[:, STATS] / MAX_STAT,
+                skill_points[:, None] / self.game.skill_point_obs_scale,
+                rows[:, ENERGY, None] / STARTING_ENERGY,
+                (levels + 1) / MAX_FACILITY_LEVEL,
+            ],
+            dim=1,
+        )
+        cards = torch.zeros(count, NUM_CARDS, NUM_PLACEMENT_OUTCOMES + 1)
+        cards.scatter_(2, placements[:, :, None].long(), 1.0)
+        cards[:, :, -1] = rows[:, FRIENDSHIP] / MAX_FRIENDSHIP
+
+        margins = torch.zeros(count, 4)
+        next_race = self._next_races[turn]
+        if next_race is not None:
+            turns, *minimums = next_race
+            margins[:, 0] = turns / MAX_TURNS
+            # Speed and stamina for the next race, then the hardest stamina.
+            margins[:, 1:] = (
+                rows[:, [0, 1, 1]] - torch.tensor(minimums, dtype=torch.int32)
+            ) / MAX_STAT
+
+        energy_deltas = self._energy[trainings, levels]
+        wit = WIT_ACTION - 1
+        energy_deltas[:, wit] += self._recovery[attending[:, wit] & rainbows[:, 0]]
+        trained = torch.cat(
+            [
+                self._gains[trainings, levels, attending, rainbows] / GAIN_SCALE,
+                self._chance_at(trainings, rows[:, ENERGY, None] + energy_deltas)[
+                    :, :, None
+                ],
+                energy_deltas[:, :, None] / ENERGY_SCALE,
+                self._cards_at[attending][:, :, None] / NUM_CARDS,
+            ],
+            dim=2,
+        )
+        return torch.cat(
+            [
+                base,
+                cards.flatten(1),
+                margins,
+                trained.flatten(1),
+                (rows[:, FRIENDSHIP] >= RAINBOW_FRIENDSHIP).float(),
+                self._cards_at[attending & rainbows & self._specialists] / NUM_CARDS,
+            ],
+            dim=1,
+        )
 
     # ----- Placements ------------------------------------------------------
+
+    def sample_placements(self, count: int, generator: torch.Generator) -> torch.Tensor:
+        """(count, cards) placements for one turn, drawn as the game does."""
+        return torch.stack(
+            [
+                torch.multinomial(p, count, replacement=True, generator=generator)
+                for p in self.placement_probabilities
+            ],
+            dim=1,
+        )
 
     def expected_best(self, rest: torch.Tensor, trained: torch.Tensor) -> torch.Tensor:
         """The exact mean, over all 46,656 layouts, of the best action's value.

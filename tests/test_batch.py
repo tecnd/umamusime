@@ -61,6 +61,7 @@ def test_steps_match_uma_state(overrides: dict) -> None:
         if state.is_terminal() or step % 3 == 0:
             state = _random_decision(game, model.decision_turns, rng)
         turn, score, row = state.turn, state.returns()[0], model.row(state)
+        points = state.stats[5]
         action = int(rng.randint(NUM_ACTIONS))
         actions = torch.tensor([action], dtype=torch.int32)
         placements = torch.tensor([[card.placement for card in state.card_states]])
@@ -77,10 +78,11 @@ def test_steps_match_uma_state(overrides: dict) -> None:
         if state._phase == Phase.RESULT:
             success = bool(rng.randint(2))
             state.apply_action(int(success))
-        after, reward, alive = model.step(
+        after, reward, alive, skill_points = model.step(
             turn, row, actions, subsets, torch.tensor([success])
         )
         assert reward.item() == pytest.approx(state.returns()[0] - score, abs=1e-2)
+        assert points + skill_points.item() == state.stats[5]
         assert alive.item() == (not state.ended_by_race_fail())
         if not state.is_terminal():
             assert model.next_turn[turn] == state.turn
@@ -90,6 +92,32 @@ def test_steps_match_uma_state(overrides: dict) -> None:
         advance_chance(state, rng)
 
 
+@pytest.mark.parametrize("overrides", [{}, _OTHER_GAME], ids=["default", "custom"])
+def test_observations_match_uma_state(overrides: dict) -> None:
+    game = UmaGame(**overrides)
+    model = BatchModel(game)
+    rng = np.random.RandomState(SEED)
+    for turn in model.decision_turns:
+        states = [_random_decision(game, (turn,), rng) for _ in range(20)]
+        observations = model.observations(
+            turn,
+            torch.cat([model.row(state) for state in states]),
+            torch.tensor([state.stats[5] for state in states]),
+            torch.tensor([[c.placement for c in s.card_states] for s in states]),
+        )
+        expected = torch.tensor([state.observation_tensor() for state in states])
+        assert torch.equal(observations, expected), f"turn {turn}"
+
+
+def test_sampled_placements_follow_the_probabilities() -> None:
+    model = BatchModel(UmaGame())
+    count = 50_000
+    placements = model.sample_placements(count, torch.Generator().manual_seed(SEED))
+    shares = torch.stack([(placements == o).float().mean(0) for o in range(6)], dim=1)
+    # Five standard errors of the largest share.
+    assert (shares - model.placement_probabilities).abs().max() < 5 * 0.5 / count**0.5
+
+
 def test_gates_can_be_ignored() -> None:
     model = BatchModel(UmaGame())
     rows = torch.zeros((1, NUM_COLUMNS), dtype=torch.int32)
@@ -97,10 +125,8 @@ def test_gates_can_be_ignored() -> None:
     success = torch.ones(1, dtype=torch.bool)
     last_before_debut = DEFAULT_RACES[0].turn - 1
     for gates in (True, False):
-        _, _, alive = model.step(
-            last_before_debut, rows, rest, rest, success, gates=gates
-        )
-        assert alive.item() is not gates
+        step = model.step(last_before_debut, rows, rest, rest, success, gates=gates)
+        assert step.alive.item() is not gates
 
 
 def test_expected_best_is_the_mean_over_every_layout() -> None:
@@ -118,8 +144,12 @@ def test_expected_best_is_the_mean_over_every_layout() -> None:
         [trained[action - 1, subsets[:, action]] for action in range(1, NUM_ACTIONS)]
     )
     best = torch.maximum(values.amax(0), rest).double()
+    # Rounding depends on how many threads add up the float32 layouts.
     torch.testing.assert_close(
-        model.expected_best(rest, trained), (probabilities @ best).float()
+        model.expected_best(rest, trained),
+        (probabilities @ best).float(),
+        rtol=1e-5,
+        atol=1e-3,
     )
 
 
