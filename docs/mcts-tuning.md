@@ -13,6 +13,19 @@ It builds a search tree by repeating the same four-step loop—called a **simula
 
 After running all its simulations, the bot picks the move it investigated the most (with a safeguard for guaranteed outcomes, described below).
 
+```mermaid
+flowchart TD
+    A["Decision turn"] --> B{"More simulations?"}
+    B -->|yes| C["Walk down tree balancing good moves and less-tested moves (UCT)"]
+    C --> D["Expand an unvisited branch"]
+    D --> E["Run uniform random rollouts to the end of the career"]
+    E --> F["Average final scores back up the tree"]
+    F --> B
+    B -->|done| G["Play the most-visited move (or a higher-scoring proven move)"]
+    G --> H["Real fail roll and real card placements for next turn"]
+    H --> A
+```
+
 ### Why standard MCTS hits a wall in Umamusime
 
 Between one training decision and the next, the game rolls an optional training fail/success check and then independently rolls where each of the six support cards shows up. Each card has 6 possible outcomes (one of the five facilities, or away), giving 6^6 = 46,656 possible card layouts every single turn.

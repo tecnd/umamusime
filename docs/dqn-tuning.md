@@ -12,6 +12,25 @@ The network learns those predictions by playing thousands of practice careers:
 2. **Remember and replay.** Every turn it plays is saved in a rolling memory called a **replay buffer**: what the career looked like, which move it picked, how many points it gained, and what the next turn looked like. Every few turns, it pulls a random batch of past moments from this memory to learn from. Replaying shuffled moments breaks up the strong correlation between consecutive turns and lets it learn from both good and bad experiences.
 3. **Nudge predictions toward reality.** For each replayed moment, the network adjusts its weights so its prediction matches the points earned on that turn *plus* the best predicted remaining score on the next turn. To keep the network from chasing a moving target, that next-turn estimate comes from a slower-moving copy of itself (the **target network**) that only gets updated periodically.
 
+```mermaid
+flowchart TD
+    subgraph Training["Practice phase (learning instincts)"]
+        direction TD
+        A["Observe current career state"] --> B["Pick a move (random early, mostly best guess later)"]
+        B --> C["Play turn and save experience in replay buffer"]
+        C --> D["Sample a random batch of past experiences"]
+        D --> E["Adjust Q-network toward turn points + target network's next-turn estimate"]
+        E --> F["Periodically copy weights to target network"]
+        F --> A
+    end
+
+    subgraph Playing["Playing a real career"]
+        direction TD
+        P1["Observe current career state"] --> P2["Ask trained Q-network to score each legal move"]
+        P2 --> P3["Play the highest-scoring move"]
+    end
+```
+
 We use OpenSpiel's standard PyTorch `DQN` without modifying the algorithm itself. Tuning focused on what information the network gets to see, how long and how randomly it explores, how we spend a 5-minute training budget, and how we prevent late-training regressions.
 
 ## Our parameters and why we chose them

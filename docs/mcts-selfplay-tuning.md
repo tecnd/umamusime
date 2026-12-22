@@ -10,6 +10,23 @@ MCTS self-play does exactly that in repeating rounds, inspired by AlphaZero:
 2. **Train a state-value network `V(s)`.** After the batch finishes, we train a dedicated neural network `V(s)` to predict how many *more* points the search bot will earn from each decision state it visited.
 3. **Plug `V` back into the search and repeat.** A more accurate `V` helps the search make better choices, which produces stronger example careers for the next round.
 
+```mermaid
+flowchart TD
+    subgraph Round["Repeating self-play rounds"]
+        direction TD
+        A["Play a batch of careers using search guided by current V and frozen DQN"] --> B["Record decision states and scores from those careers"]
+        B --> C["Fit state-value network V to predict remaining score from each state"]
+        C --> A
+    end
+
+    subgraph Search["Inside each search decision"]
+        direction TD
+        S1["Frozen DQN ranks moves (priors and unvisited offsets)"] --> S3["Run PUCT search over real chance outcomes"]
+        S2["Trained V scores each reached state (points so far + V)"] --> S3
+        S3 --> S4["Play the most-visited move"]
+    end
+```
+
 ### Why we separate state value (`V`) from move ranking (`Q`)
 
 During search, two different jobs happen at each node: judging how good a position is overall, and ranking which moves look most promising to check first. Here, we split those two jobs across two networks:

@@ -10,14 +10,14 @@ Because future card placements are temporarily fixed, the next training decision
 
 ```mermaid
 flowchart TD
-    A[Real decision turn] --> B[Imagine card placements for all future turns]
-    B --> C[Run 300 MCTS simulations on that imagined future]
-    C --> D[Walk down the tree, branching only on moves and fail rolls]
-    D --> E[Expand a new leaf and run 10 random rollouts to the end]
-    E --> F[Average scores back up the tree]
+    A["Real decision turn"] --> B["Imagine card placements for all future turns"]
+    B --> C{"More simulations?"}
+    C -->|yes| D["Walk down tree, branching only on moves and fail rolls"]
+    D --> E["Expand an unvisited leaf and run random rollouts to the end"]
+    E --> F["Average final scores back up the tree"]
     F --> C
-    C -->|done| G[Play the best move on the real game]
-    G --> H[Real fail roll and real card placements for next turn]
+    C -->|done| G["Play the best move on the real game and discard the tree"]
+    G --> H["Real fail roll and real card placements for next turn"]
     H --> A
 ```
 

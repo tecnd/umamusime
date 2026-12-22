@@ -11,6 +11,20 @@ MCTS over DQN combines the two. It runs a tree search like MCTS, but replaces ra
 
 Each simulation picks a move using **PUCT** (a variant of UCT that weights exploration by the network's priors), simulates the real game's randomness (an optional training fail/success roll and next turn's six support-card placements) until the next decision or end of the career, asks the DQN to score that resulting state, and averages the result back up to the root.
 
+```mermaid
+flowchart TD
+    A["Decision turn"] --> B["Ask frozen DQN for move priors and starting estimates"]
+    B --> C{"More simulations?"}
+    C -->|yes| D["Pick a move balancing value and DQN priors (PUCT)"]
+    D --> E["Simulate real fail roll and next turn's card placements"]
+    E --> F["Score resulting state: points so far + DQN's best remaining score"]
+    F --> G["Average that score back up the tree"]
+    G --> C
+    C -->|done| H["Play the most-visited move"]
+    H --> I["Real fail roll and real card placements for next turn"]
+    I --> A
+```
+
 ### What the search is actually doing
 
 Just like standard MCTS, consecutive decisions are separated by 6^6 = 46,656 possible support-card layouts. Across 300 simulations, almost every simulation lands on a next-turn state the tree has never seen before (in spot checks, 300 simulations created 298–300 distinct next-turn nodes and revisited at most two of them).
