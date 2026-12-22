@@ -18,7 +18,9 @@ Plain-English definitions of technical and game-specific terms used across the U
 ## Tree search and MCTS
 
 - **Backup (backing up):** Propagating the score from a leaf evaluation back up the search tree to the root, updating visit counts and average scores for every move along the path.
+- **Backward induction:** Solving a game with a fixed number of turns from the end: value the last turn first, then use those values for the turn before, back to the start.
 - **Branching factor:** The number of possible next outcomes from a state. Between consecutive training decisions in Umamusime, six cards with six possible placements produce a branching factor of `6^6 = 46,656`.
+- **DP (dynamic programming):** Working out the value of a position from the values of the positions it can lead to. Here **exact** DP means every card layout is counted by its probability, instead of sampling a few.
 - **Expansion / leaf node:** Adding a newly visited state as a node (a **leaf**) at the edge of the search tree so it can be evaluated.
 - **Exploration vs. exploitation:** The core search tradeoff between trying less-tested moves to see if they are better (**exploration**) and re-checking moves that already look strong (**exploitation**).
 - **Horizon (rollout horizon):** How many turns ahead a rollout plays before stopping to score the position. A full-career horizon plays all the way to a terminal state.
@@ -41,7 +43,7 @@ Plain-English definitions of technical and game-specific terms used across the U
 - **AlphaZero:** A reinforcement-learning approach that combines PUCT tree search with neural networks trained by self-play, using the stronger search policy to generate better training data round after round.
 - **Batch size (`batch_size`):** The number of training examples averaged together for one weight update.
 - **Bootstrapping (`n`-step targets):** Training a value network to match the actual points gained over the next `n` decisions plus its own (frozen) prediction at that future state, trading a small amount of bias for lower variance than waiting for the final career score.
-- **Checkpoint:** A saved file (such as `dqn_checkpoint.pt` or `mcts_selfplay_checkpoint.pt`) containing trained neural network weights so the bot can play without retraining.
+- **Checkpoint:** A saved file (such as `dqn_checkpoint.pt`, `mcts_selfplay_checkpoint.pt`, or `exact_dp_checkpoint.pt`) containing trained neural network weights so the bot can play without retraining.
 - **Discount factor (`gamma`):** A multiplier between 0 and 1 that weights future rewards relative to immediate ones. A discount of `1.0` treats points earned late in a career as equally valuable to points earned early.
 - **DQN (Deep Q-Network):** A reinforcement-learning algorithm that trains a neural network to predict Q-values—the expected remaining score for each legal move—through trial-and-error gameplay.
 - **Ensembling:** Combining predictions from several independently trained models to reduce variance and improve accuracy.

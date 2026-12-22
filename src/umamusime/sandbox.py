@@ -27,6 +27,7 @@ from tabulate import tabulate
 from .bots import Bot, Prediction
 from .bots.base import advance_chance, values_to_dict
 from .bots.dqn import _CHECKPOINT, load_bot
+from .bots.exact_dp import load_bot as load_exact_dp_bot
 from .bots.mcts import MCTSBot
 from .bots.mcts_dqn import load_bot as load_mcts_dqn_bot
 from .bots.mcts_sampled_futures import SampledFuturesMCTSBot
@@ -52,6 +53,8 @@ BOT_FACTORIES: Mapping[str, BotFactory] = {
     "mcts_selfplay": lambda rng, game, checkpoint: load_mcts_selfplay_bot(
         random_state=rng
     ),
+    # Loads its own checkpoint too, and uses no randomness.
+    "exact_dp": lambda rng, game, checkpoint: load_exact_dp_bot(game=game),
 }
 # Bots that load the DQN checkpoint and fail without it.
 CHECKPOINT_BOTS = ("dqn", "mcts_dqn")
@@ -77,7 +80,7 @@ def explain_bots(
     Every bot gets its own search RandomState from `seed`, so a bot's result
     does not depend on which other bots were selected or their order.
     Raises FileNotFoundError for a CHECKPOINT_BOTS bot when the checkpoint is
-    missing, and for mcts_selfplay when its own checkpoint is.
+    missing, and for mcts_selfplay or exact_dp when their own checkpoint is.
     """
     unknown = [name for name in names if name not in BOT_FACTORIES]
     if unknown:
