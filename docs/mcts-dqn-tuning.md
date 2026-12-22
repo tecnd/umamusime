@@ -1,194 +1,64 @@
 # MCTS over DQN tuning
 
-`bots/mcts_dqn.py` is stage 1 of an AlphaZero-style bot (issue #37):
-a PUCT search whose priors and leaf values come from the trained DQN
-checkpoint. Nothing trains the network here. Stage 2
-(`bots/mcts_selfplay.py`, `docs/mcts-selfplay-tuning.md`) trains a value
-network on the search's own games and scores about 145 points higher.
+## How it works
 
-## Shipped settings
+Standard MCTS is slow and short-sighted because it judges positions using random playouts. A trained DQN (`docs/dqn-tuning.md`) is fast and understands long-term goals like race gates, but during a game it simply trusts its first gut reaction without checking what happens next.
 
-| Parameter | Value |
-| --- | --- |
-| Network | `dqn_checkpoint.pt`, frozen |
-| Leaf value | score so far + best legal Q-value |
-| Value of an unvisited action | score so far + its Q-value |
-| Prior | softmax of legal Q-values, temperature 50 points |
-| Selection | PUCT, `uct_c` = 1000 score points |
-| `max_simulations` | 300 |
-| Chance during search | real chance outcomes, sampled (no sampled futures) |
-| Final choice | most visits, then the higher value |
+MCTS over DQN combines the two. It runs a tree search like MCTS, but replaces random rollouts with the frozen, pre-trained DQN (`dqn_checkpoint.pt`). Whenever the search reaches a new decision state, it asks the DQN two things:
 
-A game takes about 7.5 s with all four cores busy.
+1. **Which moves look most promising to check first?** The network's per-move scores (Q-values) are turned into probabilities called **priors**, guiding early exploration toward sensible moves.
+2. **How many points is this career on pace to finish with?** Because our DQN trains without discounting (`gamma = 1.0`), its Q-values predict the remaining score still to come. Adding the points already earned to the network's best Q-value gives an instant estimate of the whole career's final score—no random playouts needed.
 
-## How the search works
+Each simulation picks a move using **PUCT** (a variant of UCT that weights exploration by the network's priors), simulates the real game's randomness (an optional training fail/success roll and next turn's six support-card placements) until the next decision or end of the career, asks the DQN to score that resulting state, and averages the result back up to the root.
 
-DQN trains on per-turn rewards with discount 1.0, so Q(s, a)
-estimates the score still to come after taking a in s. The score so
-far plus the best legal Q-value is an estimate of the whole career's
-score, on the same scale as `returns()`. The search uses that estimate
-everywhere MCTS would use a rollout.
-
-Each simulation picks an action at the root by PUCT, applies it,
-samples chance outcomes until the next decision or the end of the
-career, and scores that state with the network. A distinct sequence of
-chance outcomes gets its own child node, and a revisited child is
-searched in turn.
-
-The tree is its own small search, not OpenSpiel's `MCTSBot`.
-`MCTSBot`'s PUCT values an unvisited child at 0. Visited children are
-valued near the career score, thousands of points, so the first child
-`MCTSBot` tried kept every later visit. With Q-softmax priors that is
-always the network's greedy action. On 12 smoke seeds the
-`MCTSBot`-based version played every decision as greedy DQN did and
-scored exactly the same. Here an unvisited action starts at the
-network's estimate for it, score so far plus Q(s, a).
-
-## What the search actually does
-
-This is a one-decision look-ahead. Between two decisions lie an
-optional fail/success roll and six placement chance nodes
-(6^6 = 46,656 placement combinations), so almost every simulation
-reaches a next-turn state the tree has not seen. At four saved states,
-300 simulations made 298 to 300 distinct next-turn nodes and revisited
-at most two of them, once.
-
-So each root action's value is the average of "score next turn + best
-Q next turn" over about as many sampled next turns as it got visits.
-That is a one-step Bellman backup through the real chance outcomes,
-replacing the network's direct estimate Q(s, a). The gain over greedy
-DQN comes from that correction, not from deep planning.
-
-Searching on one sampled placement future per decision, as
-`mcts_sampled_futures.py` does, removes the placement nodes and lets
-the tree go deeper. It was no better here and slower. The network's
-value already looks ahead, and a single future makes the search plan
-as if it knew placements it cannot know.
-
-## Results
-
-Every row is the same `dqn_checkpoint.pt` (the default training seed,
-42, trained in 284 s), scored on paired career seeds through
-`base.play` and `split_rngs`, so both bots faced the same races and
-rolls. `±` is the standard error of the per-seed differences.
-
-The 48 paired seeds of `docs/mcts-tuning.md`. Greedy DQN on them:
-mean 6787, passed Kikuka Sho 48/48, finished 42.
-
-| Setting | Mean | Diff vs DQN | Higher / lower | Finished | Time |
-| --- | --- | --- | --- | --- | --- |
-| sampled futures, `uct_c` 200 | 7012 | +225 ± 111 | 33 / 15 | 41 | 8.2 s |
-| sampled futures, `uct_c` 1000 | 7046 | +259 ± 98 | 39 / 9 | 44 | 7.5 s |
-| sampled futures, `uct_c` 1000, uniform prior | 6954 | +167 ± 94 | 30 / 18 | 40 | 6.3 s |
-| `uct_c` 300 | 7086 | +300 ± 73 | 38 / 10 | 44 | 5.3 s |
-| **`uct_c` 1000 (shipped)** | **7073** | **+286 ± 72** | **31 / 17** | **45** | **5.4 s** |
-| `uct_c` 3000 | 6990 | +203 ± 85 | 32 / 16 | 42 | 5.2 s |
-| `uct_c` 1000, 1000 simulations | 7075 | +288 ± 75 | 35 / 13 | 40 | 17.3 s |
-
-Rows without "sampled futures" search on real chance outcomes. Settings
-from `uct_c` 300 to 1000 are within noise of each other, and so is
-1000 simulations, at three times the cost. The shipped row was chosen
-before the confirmation run.
-
-Confirmation on 48 fresh seeds (below), shipped settings against
-greedy DQN: 7116 against 6690, **+426 ± 131**, higher on 35 and lower
-on 13. Every search career finished; greedy DQN finished 40 and died at
-Kikuka Sho once.
-
-### NumPy and Torch evaluation
-
-The rows above evaluated the network with a NumPy copy of its weights
-in float64. The shipped bot calls the Torch network directly, in
-float32, for simpler code. The two agree to within 0.0013 points on
-1,285 decision states and never pick a different best action, but the
-rounding still tips some close search choices, after which a career
-plays out differently. Re-measured with Torch:
-
-| Seeds | Greedy DQN | Torch | Diff vs DQN | Torch minus NumPy | Finished | Time |
-| --- | --- | --- | --- | --- | --- | --- |
-| 48 tuning seeds | 6787 | 7041 | +254 ± 74 | −32 ± 19 (5 / 12) | 45 | 7.7 s |
-| 48 fresh seeds | 6690 | 7063 | +373 ± 132 | −53 ± 31 (3 / 15) | 48 | 7.5 s |
-
-Each Torch-minus-NumPy gap is under two standard errors, but both
-lean the same way: of the 35 careers that diverged, NumPy scored
-higher on 27. No cause was found. Torch also costs about 40% more
-time per game: about 45 µs more per network call, mostly building the
-tensor and Torch's per-call overhead, not the forward pass.
-
-For scale, `docs/mcts-sampled-futures-tuning.md` puts the
-sampled-futures MCTS bot at about 6170 on the first 48 seeds, at about
-50 s per game.
-
-## Larger budgets
-
-More simulations do not help this search. A minute per decision would
-be about 150,000 simulations, 500 times the shipped budget; 48 careers
-at that rate would take about 13 hours on four cores, so it was
-measured in two smaller steps, both with Torch evaluation.
-
-**Careers at 3,000 simulations (10×)** on the 48 tuning seeds: mean
-7027 against 7041 at 300, **−14 ± 65** (higher on 23, lower on 25),
-+241 ± 75 over greedy DQN, 44 finished. About 68 s per game with
-three processes.
-
-**Single decisions at up to 30,000 simulations (100×).** States came
-from shipped-bot careers on the first four tuning seeds, every eighth
-decision from decision 4: 32 states. Each was searched 5 times at 300
-simulations, 3 times at 3,000, and once at 30,000 (about 10 s), with
-different search seeds.
-
-- 3,000 and 30,000 chose the same action at all 32 states.
-- 300 chose differently in 7 of 160 searches, at 3 of the states.
-- At those 3 states, the 30,000-simulation values put the action that
-  300 sometimes chose 6, 11, and 41 points below the best. Across all
-  32 states, the gap between the best and second-best action at
-  30,000 simulations had a median of 57 points.
-
-About 4% of decisions changing by tens of points is roughly 50 points
-over a 66-decision career, below the noise of a 48-seed comparison.
-That matches the career result.
-
-The reason is the one in "What the search actually does": the search
-almost never revisits a next-turn state, so it cannot plan more than
-one decision ahead. Extra simulations only average more sampled next
-turns for each root action, and 3,000 already pins those averages
-down. A larger budget would need a search that goes deeper through
-placements (grouping similar next-turn states, or many deep searches
-on sampled futures that vote) or a better value network to be worth
-spending.
-
-## Caveats and not explored
-
-- One checkpoint. DQN training seeds differ by several hundred points
-  (`docs/dqn-tuning.md`). The gain over a weaker or stronger
-  checkpoint was not measured.
-- The prior temperature (50) was not swept beyond comparing it with a
-  uniform prior.
-- A deeper tree needs the placement nodes handled: progressive
-  widening, or values that average over placements. Stage 2
-  (`docs/mcts-selfplay-tuning.md`) kept this one-decision search and
-  improved its value instead.
-- Budgets above 3,000 simulations were checked only on single
-  decisions, not on whole careers.
-
-## Reproducing a game
-
-```python
-bot = mcts_dqn.load_bot(random_state=split_rngs(seed).bot_rng)
-result = base.play(bot, seed=seed)
+```mermaid
+flowchart TD
+    A["Decision turn"] --> B["Ask frozen DQN for move priors and starting estimates"]
+    B --> C{"More simulations?"}
+    C -->|yes| D["Pick a move balancing value and DQN priors (PUCT)"]
+    D --> E["Simulate real fail roll and next turn's card placements"]
+    E --> F["Score resulting state: points so far + DQN's best remaining score"]
+    F --> G["Average that score back up the tree"]
+    G --> C
+    C -->|done| H["Play the most-visited move"]
+    H --> I["Real fail roll and real card placements for next turn"]
+    I --> A
 ```
 
-`mcts_dqn` and `base` are `umamusime.bots`, and `split_rngs` is
-`umamusime.rng.split_rngs`. Sweeps ran four processes with one Torch
-thread each. Seeds were drawn with `secrets.randbits(32)`.
+### What the search is actually doing
 
-The 48 fresh confirmation seeds:
+Just like standard MCTS, consecutive decisions are separated by 6^6 = 46,656 possible support-card layouts. Across 300 simulations, almost every simulation lands on a next-turn state the tree has never seen before (in spot checks, 300 simulations created 298–300 distinct next-turn nodes and revisited at most two of them).
 
-1286036748, 51959446, 1526592294, 3508003951, 297003772, 427873872,
-4164782774, 4205737707, 2020226685, 3971100487, 3384344512, 1736860007,
-2901015884, 2911603643, 879794330, 4082704644, 2949877208, 3533789984,
-1479209142, 1195996148, 2342645359, 2139867938, 3458618834, 3171728035,
-2008540096, 1464431100, 3070421159, 2168202326, 155015381, 2217927540,
-2195154056, 4089690803, 2453011015, 1331688292, 2920274346, 2560070541,
-427236296, 3724954498, 480360851, 2662512241, 245854832, 4278096288,
-1571837028, 1412579404, 2236654311, 2737667901, 1964647556, 1956855428.
+That means this bot is *not* planning many turns deep. Instead, it acts as a **one-step look-ahead**: for each candidate move today, it tries out dozens of realistic next turns and averages "actual score next turn + what the DQN thinks the next turn is worth." That reality check through the game's actual chance outcomes reliably corrects errors in the DQN's direct single-shot guess, consistently beating greedy DQN and finishing nearly every career—all in just a few seconds per game.
+
+The self-play bot (`src/umamusime/bots/mcts_selfplay.py`, documented in `docs/mcts-selfplay-tuning.md`) builds directly on this search by training a dedicated value network on the search's own games.
+
+## Our parameters and why we chose them
+
+Defaults live in `src/umamusime/bots/mcts_dqn.py`.
+
+- **Custom PUCT tree instead of OpenSpiel's `MCTSBot`:** OpenSpiel's `MCTSBot` values any unvisited child at `0`. Because visited moves here are valued in the thousands of points, the very first move `MCTSBot` tried kept every subsequent visit—causing the search to play identically to greedy DQN on every turn. Our own small tree initializes every unvisited move to the DQN's own estimate (`score so far + Q(s, a)`), so alternatives compete fairly on the real score scale.
+- **Frozen DQN checkpoint (`dqn_checkpoint.pt`) evaluated in PyTorch:** Nothing trains the network here. We call the PyTorch network directly (in `float32`) for simpler code, keeping a full career around 7.5 seconds.
+- **Prior temperature (`PRIOR_TEMPERATURE = 50.0` score points):** Controls how sharply the softmax turns the network's Q-values into move probabilities. At `50` points, early visits focus on competitive actions while still checking close runners-up.
+- **Exploration weight (`UCT_C = 1000.0` score points):** Matches the thousands-of-points scale of career scores. Values from `300` to `1000` were statistically indistinguishable; `1000` finished slightly more careers and held up cleanly on fresh confirmation seeds.
+- **Simulation budget (`MAX_SIMULATIONS = 300`):** Fast and already near the ceiling of a one-step look-ahead. Because the search almost never revisits a next-turn state, extra simulations only smooth out the average over random next turns—and 300 is already close to converged.
+- **Real chance sampling (`sample_futures = False`):** Unlike plain MCTS, we do not freeze one imagined future of card placements. The DQN's values already encode long-term look-ahead, so locking onto a single imagined future just biases the search without helping.
+- **Final move choice:** Most visited root action, breaking ties by highest mean value.
+
+## What else we tried
+
+- **OpenSpiel's `MCTSBot`:** Collapsed completely into greedy DQN because unvisited actions were valued at `0`.
+- **Sampled placement futures (`sample_futures = True`, tested at `uct_c` `200` and `1000`, plus a uniform prior):** Scored no better than searching real chance outcomes and took longer. Switching from Q-softmax priors to a uniform prior hurt further.
+- **Other `uct_c` values (`300` and `3000`):** `300` performed within noise of `1000`; `3000` over-explored and scored worse.
+- **Much larger simulation budgets (`1,000`, `3,000`, and single-decision checks up to `30,000`):**
+  - `1,000` simulations took 3× as long with no score gain.
+  - `3,000` simulations (~10× the runtime) also failed to beat `300` across full careers.
+  - On 32 sampled decision states, `3,000` and `30,000` simulations agreed on the best move 100% of the time, and `300` simulations already agreed with them roughly 96% of the time—only differing on close calls separated by a few tens of points. That confirms a one-step search has almost no extra juice to squeeze from more simulations.
+- **Evaluating weights in NumPy (`float64`) instead of PyTorch (`float32`):** Roughly 40% faster per game (skipping PyTorch's per-call tensor overhead). Although the two agreed to within tiny fractions of a point on individual Q-values, occasional tie-breaks sent some careers down different paths, leaning mildly in NumPy's favor for no identified reason (the gap was small and not statistically clear). We shipped PyTorch in `mcts_dqn.py` for simpler code, while `mcts_selfplay.py` uses the NumPy path to keep thousands of self-play games fast.
+
+## What was not explored
+
+- **Multiple DQN checkpoints:** All tuning used the single default checkpoint; because DQN training seeds vary noticeably, we did not measure how much search gain depends on starting from a weaker or stronger checkpoint.
+- **Sweeping prior temperature:** `50.0` was compared against a uniform prior, not swept across other temperatures.
+- **Searching deeper through card placements:** Making a larger simulation budget worthwhile would require handling the 46,656 placement branch factor—for instance through progressive widening, grouping similar next-turn states, or pooling votes across many deep sampled-future trees. The self-play bot instead kept this one-decision search and improved the value network.
+- **Whole-career runs above `3,000` simulations:** Larger budgets (`30,000` simulations) were tested only on individual decision states, not full careers.
