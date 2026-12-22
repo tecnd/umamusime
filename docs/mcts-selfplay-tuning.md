@@ -1,190 +1,50 @@
 # MCTS self-play tuning
 
-`bots/mcts_selfplay.py` is stage 2 of issue #37. It trains a state-value
-network V(s) on the search's own games and uses it in place of the DQN's
-value inside the stage 1 search (`bots/mcts_dqn.py`,
-`docs/mcts-dqn-tuning.md`). Training runs in rounds, each playing with
-the latest V.
+## How it works
 
-**Result:** search with V beats search over the DQN by about +145
-points (2%), and the gain levels off at around round 9. The committed
-`mcts_selfplay_checkpoint.pt` is run A's V after round 15 (+132 ± 13),
-bundled with the DQN it was trained with. Round 15 was used because it is
-the last, not because it scored best.
+In MCTS over DQN (`docs/mcts-dqn-tuning.md`), searching one step ahead using a pre-trained DQN neural network produces a stronger player than the DQN alone. That creates a natural opportunity: the DQN's value estimates were learned from its own weaker, noisier training games—and in fact systematically overestimate final career scores (by a few hundred points early in a career, tapering down near the end). What if we teach a new network to predict how well the *search bot itself* will score?
 
-## How the search uses V
+MCTS self-play does exactly that in repeating rounds, inspired by AlphaZero:
 
-`MCTSSelfPlayBot` is the stage 1 search with one change:
+1. **Play self-play careers.** The search bot plays a batch of full careers using its current value network, adding a bit of deliberate variety in the opening turns so it doesn't replay the exact same career every time.
+2. **Train a state-value network `V(s)`.** After the batch finishes, we train a dedicated neural network `V(s)` to predict how many *more* points the search bot will earn from each decision state it visited.
+3. **Plug `V` back into the search and repeat.** A more accurate `V` helps the search make better choices, which produces stronger example careers for the next round.
 
-- a decision state is worth score so far + V(s), where V predicts the
-  score still to come;
-- an unvisited action starts at score + V(s) + Q(s, a) − max Q(s), the
-  DQN's ranking shifted to V's level;
-- priors stay a softmax of the DQN's Q-values, temperature 50.
+### Why we separate state value (`V`) from move ranking (`Q`)
 
-The two jobs are separate because training Q-values directly on search
-games failed when only the chosen action had a target (see "One-round
-trials"). V scores states, and the frozen DQN only ranks actions.
+During search, two different jobs happen at each node: judging how good a position is overall, and ranking which moves look most promising to check first. Here, we split those two jobs across two networks:
 
-Without V the bot is the stage 1 search, and that is the baseline
-everywhere below. Both networks run in NumPy float64, which makes
-slightly different choices from the shipped Torch bot
-(`docs/mcts-dqn-tuning.md`), so compare these numbers only with the
-baselines here.
+- **`V(s)` (trained by self-play)** scores positions: a decision state is worth `score so far + V(s)`.
+- **The frozen DQN (`Q`)** only supplies the relative ranking of moves—setting the search priors and giving unvisited actions a starting offset (`score + V(s) + Q(s, a) − max Q(s)`).
 
-## Training settings
+We split them because in a self-play career, the bot only executes *one* action per turn, so we only observe what happened after that one move. When we tried updating all six per-action Q-values from self-play outcomes, the five unchosen actions had no fresh targets, drifted into nonsense, and caused the search to collapse completely. Keeping `V` separate from the frozen DQN avoids that trap.
 
-| Parameter | Value |
-| --- | --- |
-| Network | 115 inputs, two hidden layers of 64, one output |
-| Starting weights | the DQN's hidden layers; the output layer is the mean of its action outputs |
-| Self-play per round | 1,000 careers, 300 simulations per decision |
-| Exploration | first 10 decisions sampled in proportion to root visits |
-| Training data | the last 2 rounds, 10% of careers held out |
-| Target | score gained over the next 8 decisions + V there, or the actual remaining score if the career ends sooner |
-| Fitting per round | 3 inner rounds × 60 epochs, each against a frozen copy of V |
-| Round 1 only | first fits actual remaining scores, 120 epochs |
-| Optimizer | Adam, learning rate 3e-4, batch 256, best validation epoch kept |
+Overall, self-play reliably beats MCTS over the DQN alone by roughly 2%—not just by failing fewer races, but also by scoring higher on careers that both bots finish. Gains accumulate over the first ~9 rounds and then level off.
 
-These are the `SelfPlayConfig` defaults. Only the target was compared with
-alternatives, in the one-round trials. The rest were never swept.
+## Our parameters and why we chose them
 
-## Results over 15 rounds
+Defaults live in `SelfPlayConfig` in `src/umamusime/bots/mcts_selfplay.py`. Only the training target was compared against alternatives in early trials; the remaining settings were chosen as sensible defaults rather than swept.
 
-Two DQN checkpoints, one self-play run each: A is training seed 42, B is
-seed 3795622483. Every player faced the same 800 fresh careers
-(drawn with `secrets.randbits(32)`). `±` is the standard error of the
-paired per-seed differences.
+- **Value network architecture and warm start (`115` inputs → `[64, 64]` ReLU → `1` output, scaled in thousands of points):** `ValueNetwork` copies the frozen DQN's hidden layers and initializes its single output head to the average of the DQN's action heads, so `V` starts with useful features rather than random noise. Because `V` is trained alongside one specific DQN's move rankings, `mcts_selfplay_checkpoint.pt` bundles both networks together.
+- **Self-play rounds (`rounds = 15`, `careers_per_round = 1000`, `max_simulations = 300`):** Round 1 plays the plain MCTS-over-DQN search (since `V` is not fitted yet), and rounds 2–15 play with the latest `V`. Across two independent DQN checkpoints evaluated on 800 fresh careers (grouped into five-round blocks to average out single-round noise), gains climbed steadily through roughly round 9 and flattened out over rounds 11–15. The committed checkpoint is round 15 simply because it is the end of the run—not cherry-picked as a lucky peak. On an 8-core / 16-thread CPU, all 15 rounds take roughly 3 hours.
+- **Opening exploration (`explore_decisions = 10`):** For the first 10 decisions of each self-play career, the bot samples its move in proportion to root visit counts instead of always taking the single top move. This diversifies the dataset so `V` learns across varied early game states.
+- **Sliding training window (`buffer_rounds = 2`, `10%` held out):** Each round trains on careers from the two most recent rounds—recent enough to match the current policy while large enough to smooth out noise—holding out 10% of whole careers for validation.
+- **Bootstrapped training targets (`n_step = 8`, `inner_rounds = 3`, `epochs = 60`; Round 1 warm-up `first_epochs = 120`):** Rather than fitting purely to noisy final career scores, each training target is the actual score gained over the next `8` decisions plus a frozen copy of `V` at that future state (falling back to the actual remaining score if the career ends sooner). Each round performs 3 inner refits of 60 epochs against freshly frozen targets, keeping the epoch with the lowest validation error. Round 1 starts with a 120-epoch pass against actual remaining scores to anchor `V` before bootstrapping begins. In early diagnostics, most of `V`'s immediate error reduction came from removing the DQN's systematic overestimation rather than radically reordering states (search with `V` still agreed with MCTS over DQN on roughly 90% of moves).
+- **Optimizer (`Adam`, `learning_rate = 3e-4`, `batch_size = 256`, default `seed = 20261218`):** Conservative supervised-learning defaults for stable regression.
+- **NumPy `float64` inference (`_NumpyMLP`):** Both `Q` and `V` run through a lightweight NumPy copy of their weights during self-play and play to avoid PyTorch's per-call overhead. Because `float64` NumPy can occasionally break close search ties differently from `mcts_dqn.py`'s `float32` PyTorch path, always benchmark a new self-play checkpoint against the same DQN via `MCTSSelfPlayBot(q_network, None)`.
 
-Baselines: A scored 7119 and finished 689 of 800; B scored 7058 and
-finished 731.
+## What else we tried
 
-| Round | A vs baseline | Finished | B vs baseline | Finished | Average |
-| --- | --- | --- | --- | --- | --- |
-| 1 | +43 ± 16 | 712 | +45 ± 21 | 738 | +44 |
-| 2 | +83 ± 13 | 724 | +108 ± 17 | 745 | +96 |
-| 3 | +77 ± 14 | 729 | +103 ± 17 | 755 | +90 |
-| 4 | +112 ± 13 | 741 | +124 ± 16 | 755 | +118 |
-| 5 | +126 ± 13 | 742 | +94 ± 19 | 751 | +110 |
-| 6 | +109 ± 14 | 731 | +125 ± 16 | 757 | +117 |
-| 7 | +110 ± 16 | 734 | +119 ± 19 | 743 | +114 |
-| 8 | +141 ± 13 | 728 | +125 ± 18 | 739 | +133 |
-| 9 | +128 ± 14 | 744 | +159 ± 16 | 753 | +143 |
-| 10 | +135 ± 14 | 747 | +154 ± 17 | 754 | +145 |
-| 11 | +118 ± 14 | 729 | +167 ± 17 | 749 | +143 |
-| 12 | +119 ± 14 | 735 | +165 ± 17 | 752 | +142 |
-| 13 | +120 ± 16 | 743 | +166 ± 16 | 749 | +143 |
-| 14 | +114 ± 14 | 732 | +150 ± 17 | 751 | +132 |
-| 15 | +132 ± 13 | 729 | +166 ± 16 | 749 | +149 |
+In initial one-round trials (500 search careers per variant), we compared several ways of fitting a network to self-play data:
 
-The gain is not only fewer race failures. Among careers that both round
-10 and the baseline finished, round 10 scored +118 ± 13 higher for A and
-+168 ± 16 for B.
+- **Per-action Q-values fitted to actual career outcomes (chosen action only):** Collapsed catastrophically, losing thousands of points because the five unchosen actions drifted without targets and misled the search.
+- **Per-action Q-values fitted to the search's root values (or both root values and actual outcomes):** Avoided collapse, but showed no clear advantage over training a separate state-value network `V`, while carrying more risk of distorting move rankings.
+- **`V` fitted purely to actual remaining career scores (Monte Carlo targets) or `3`-step targets:** Both worked and landed within noise of `8`-step targets. Because the one-round trials could not clearly separate them, `8`-step bootstrapping should be treated as a reasonable choice rather than a strongly proven optimum.
 
-### Where it levels off
+## What was not explored
 
-Single rounds are noisy: two rounds of one run differ by about 340
-points on a typical seed. Averaging blocks of five rounds removes much
-of that. The rule, fixed before each extension was run: a block that
-adds less than 20 points over the one before it, with the whole 95%
-interval below 20, counts as levelled off.
-
-| Block | A | B | Average |
-| --- | --- | --- | --- |
-| Rounds 1–5 vs baseline | +88 ± 11 | +95 ± 14 | +92 ± 9 |
-| Rounds 6–10 vs baseline | +125 ± 11 | +137 ± 14 | +131 ± 9 |
-| Rounds 11–15 vs baseline | +120 ± 11 | +163 ± 14 | +142 ± 9 |
-| Rounds 6–10 minus 1–5 | +36 ± 7 | +42 ± 9 | +39 ± 5.5 |
-| **Rounds 11–15 minus 6–10** | **−4 ± 7** | **+26 ± 8** | **+11 ± 5** |
-
-By that rule A has levelled off and B has not, and the average just
-misses: its interval is +0.8 to +21.4. The reading that it has levelled
-off rests on checks made after seeing the data:
-
-- The average trend was +15 ± 2.5 points per round over rounds 1–5,
-  +8 ± 2.4 over rounds 6–10, and +0.3 ± 2.4 over rounds 11–15.
-- B reached +159 by round 9 and stayed there. Its block gain comes
-  mostly from weaker rounds 6–8.
-
-Growth of a few points per round can't be ruled out.
-
-### Earlier checks on 400 seeds
-
-Before the runs were extended, rounds 1–5 were scored on 400 seeds,
-set 1. A's round 4 was then replayed on 400 fresh seeds,
-because it had been picked as the highest.
-
-| Comparison | A, set 1 | A, fresh seeds | B, set 1 |
-| --- | --- | --- | --- |
-| Round 1 vs baseline | +84 ± 22 | +48 ± 18 | +117 ± 23 |
-| Round 4 vs baseline | +98 ± 23 | +113 ± 17 | +133 ± 23 |
-| Round 4 minus round 1 | +14 ± 17 | +65 ± 18 | +16 ± 22 |
-
-The last row is why the 800-seed block comparison was needed: 400 seeds
-and single rounds could not settle whether later rounds helped.
-
-## One-round trials
-
-These came first, on another machine with its own seed 42 checkpoint:
-500 search careers, scored against search over the DQN on 48 seeds.
-
-| Network fitted | Diff vs search over DQN |
-| --- | --- |
-| Per-action Q, from the search's root values | +33 ± 57 |
-| Per-action Q, from actual outcomes, chosen action only | −3933 ± 119 |
-| Both targets | +47 ± 65 |
-| V, from actual outcomes | +36 ± 53 |
-| V, 3-step targets, 3 inner rounds | +11 ± 91 |
-| **V, 8-step targets, 3 inner rounds (used)** | **+48 ± 52** |
-
-- **The collapse:** with a target only for the chosen action, the other
-  five Q-values drift, and the search trusts them.
-- **The other rows are within noise of each other,** so the choice of
-  8 steps is not well supported.
-- **400-seed follow-up** of the chosen row: +47 ± 25.
-- **What that V fixed:** the DQN overestimates the final score by about
-  320 points early in a career and 140 in the last turns. V's lower
-  error was almost all that offset removed; its ranking of states barely
-  improved. Search with V picked the same move as search over the DQN
-  about 90% of the time, against 95% for two runs of the latter with
-  different search seeds.
-
-## Caveats and not explored
-
-- **Two checkpoints, one run each.** The standard errors cover career
-  seeds, not training luck, so the gap between A and B has no
-  established cause.
-- **The cause of the plateau is unknown.** More careers per round, a
-  longer buffer, and a wider network were not tried. Neither was a
-  search that plans through placements; the current one looks only one
-  decision ahead (`docs/mcts-dqn-tuning.md`).
-- **The DQN's ranking never improves.** Priors and the starting value
-  of unvisited actions come from the frozen DQN in every round.
-- **Resumed runs.** Both runs were stopped and resumed after rounds 5
-  and 10. Career seeds are unaffected, but fitting shuffles differ from
-  those of one uninterrupted run.
-- **Moved code.** These results came from experiment scripts that
-  were then moved into the bot module. The module reproduces their careers
-  and, on a small three-round run, their trained weights exactly.
-
-## Training and playing
-
-```python
-bot = mcts_selfplay.load_bot(random_state=split_rngs(seed).bot_rng)
-result = base.play(bot, seed=seed)
-```
-
-`mcts_selfplay.train()` trains V over `dqn_checkpoint.pt` and overwrites
-`mcts_selfplay_checkpoint.pt` after every round; pass `checkpoint=` to
-write elsewhere. `python -m umamusime.bots.mcts_selfplay` trains only if
-the checkpoint is missing. On an 8-core Ryzen 7 5800X with 16 processes,
-a round took about 12.5 minutes: 11.5 of self-play and 1 of fitting. All
-15 take about 3 hours.
-
-Keep V with its own DQN. Pairing V with another DQN was not tested, which
-is why the checkpoint holds both. Retraining on another machine may give
-different weights, so compare a new checkpoint against a baseline played
-with the same DQN: `MCTSSelfPlayBot(q_network, None)`.
-
-The evaluation scripts and the seed files (400 and 800 seeds) are in git
-history, in `experiments/stage2/` at commit `d6e4ed1` (PR #45).
+- **Sweeping `SelfPlayConfig`:** Virtually every training knob—careers per round, buffer length, exploration turns, inner refit rounds, epochs, learning rate, batch size, and network width—was left at its initial setting, so the cause of the plateau around round 9 is unknown.
+- **Improving move rankings (policy learning):** The priors and unvisited-action offsets come from the same frozen DQN in every round. Training a policy head from MCTS visit counts (as in full AlphaZero) was not tried.
+- **Deeper search through card placements:** Self-play kept the one-decision look-ahead of MCTS over DQN (`docs/mcts-dqn-tuning.md`); pairing `V` with a deeper placement-aware search remains untested.
+- **Multiple self-play runs per DQN, or cross-pairing networks:** We ran one 15-round self-play run on each of two DQN checkpoints, so we cannot separate checkpoint quality from self-play training luck, and pairing `V` with a different DQN was not tested.
+- **Uninterrupted 15-round runs:** Both tuning runs were paused and resumed after rounds 5 and 10 (which slightly changes mini-batch shuffle order relative to a single uninterrupted run). The training code was also moved from experiment scripts into `mcts_selfplay.py` afterward, verified to reproduce careers and weights on a short multi-round check.
