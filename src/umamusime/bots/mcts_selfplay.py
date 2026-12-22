@@ -550,13 +550,13 @@ def play(
 def main() -> None:
     args = base.parse_play_args(
         "Play one career with MCTS over the self-play value network, training a "
-        "checkpoint first if missing (about 3 hours on 16 threads).",
+        "checkpoint first if missing (about 40 minutes on 4 cores).",
         default_seed=42,
     )
     if CHECKPOINT.exists():
         print(f"Loading {CHECKPOINT}")
     else:
-        print(f"Training {CHECKPOINT}; this takes hours...")
+        print(f"Training {CHECKPOINT}; this takes about 40 minutes...")
         print(f"Trained in {train():.1f}s")
     result = play(seed=args.seed)
     base.print_result(result)
