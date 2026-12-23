@@ -41,7 +41,7 @@ Career score, and nothing else. The URA Finale Finals come after the last traini
 
 ## How well it plays
 
-On 200 shared career seeds, none of them used in training or tuning, the shipped checkpoint averaged **7,551 ± 54** points. MCTS self-play averaged 7,247 ± 52 on the same seeds, so the paired gain is **303 ± 56** (about 4%). Greedy DQN averaged 6,872 ± 118. All intervals are 95%.
+On 200 shared career seeds, none of them used in training or tuning, the shipped checkpoint averaged **7,551 ± 54** points. MCTS self-play averaged 7,247 ± 52 on the same seeds (with its earlier checkpoint; the current one plays at the same level), so the paired gain is **303 ± 56** (about 4%). Greedy DQN averaged 6,872 ± 118. All intervals are 95%.
 
 A career takes about half a second, against about 11 seconds for MCTS self-play on the same machine. Only 1 career in 200 lost score to a failed race. About 11% failed a race in all, nearly always the Finals, which cost nothing.
 
