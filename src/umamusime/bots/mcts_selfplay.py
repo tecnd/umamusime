@@ -6,12 +6,15 @@ network's estimate of the score still to come. The DQN's Q-values only rank
 the actions.
 
 train() runs rounds of self-play: each round plays careers with the latest V,
-then refits V on them. The checkpoint holds both networks, because V is
-trained alongside one particular DQN. See docs/mcts-selfplay-tuning.md.
+then refits V on them. Training careers are played side by side in batches,
+which is far faster than MCTSSelfPlayBot playing them singly. The checkpoint
+holds both networks, because V is trained alongside one particular DQN. See
+docs/mcts-selfplay-tuning.md.
 """
 
 import copy
 import dataclasses
+import math
 import multiprocessing as mp
 import os
 import pathlib
@@ -23,6 +26,9 @@ import numpy as np
 import torch
 from torch import nn
 
+from ..actions import NUM_ACTIONS
+from ..batch import BatchModel
+from ..calendar import MAX_TURNS
 from ..game import UmaGame
 from ..rng import split_rngs
 from ..state import UmaState
@@ -31,6 +37,9 @@ from . import base, dqn, mcts_dqn
 CHECKPOINT = pathlib.Path("mcts_selfplay_checkpoint.pt")
 # V is fitted in thousands of points.
 _SCALE = 1000.0
+# Careers a training worker plays side by side. More is faster per career, but
+# leaves workers idle at the end of a round.
+_CAREERS_PER_TASK = 250
 
 
 @dataclasses.dataclass(frozen=True)
@@ -151,32 +160,167 @@ class _Career:
     finished: bool
 
 
-class _ExploringBot:
-    """Samples its opening actions by visits and records what it saw."""
+class _BatchSearch:
+    """The search of MCTSSelfPlayBot, for many careers at the same turn.
+
+    Each career still runs its simulations one after another; the batch is
+    across careers. With 46,656 layouts a turn, a simulation almost never meets
+    the same next turn twice, so there is no tree: each career keeps visits and
+    totals for its six actions, and a repeated next turn is simply valued again.
+    """
 
     def __init__(
-        self, bot: MCTSSelfPlayBot, rng: np.random.RandomState, explore: int
+        self,
+        model: BatchModel,
+        q_network: nn.Module,
+        value_network: ValueNetwork | None,
+        *,
+        max_simulations: int,
+        generator: torch.Generator,
     ) -> None:
-        self._bot = bot
-        self._rng = rng
-        self._explore = explore
-        self.observations: list[np.ndarray] = []
-        self.scores: list[float] = []
+        self._model = model
+        self._q_network = q_network
+        self._value_network = value_network
+        self._max_simulations = max_simulations
+        self._generator = generator
 
-    def predict(self, state: UmaState) -> base.Prediction:
-        prediction = self._bot.predict(state)
-        if len(self.scores) < self._explore:
-            actions = list(prediction.values["visits"])
-            visits = np.array(list(prediction.values["visits"].values()), float)
-            chosen = self._rng.choice(len(actions), p=visits / visits.sum())
-            prediction = base.Prediction(actions[int(chosen)], prediction.values)
-        self.observations.append(np.asarray(state.observation_tensor(), np.float32))
-        self.scores.append(state.returns()[0])
-        return prediction
+    def _values(self, observations: torch.Tensor) -> torch.Tensor:
+        """The score still to come, per observation."""
+        if self._value_network is None:
+            return self._q_network(observations).amax(1)
+        return self._value_network(observations)
+
+    def visits(
+        self,
+        turn: int,
+        rows: torch.Tensor,
+        skill_points: torch.Tensor,
+        subsets: torch.Tensor,
+        observations: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """(rows, actions) visit counts and mean values after every simulation.
+
+        Values are the score still to come, unlike MCTSDQNBot's, which add the
+        score so far. That shifts all of a career's actions alike.
+        """
+        count, following = len(rows), self._model.next_turn[turn]
+        q = self._q_network(observations).double()
+        shortfall = q - q.amax(1, keepdim=True)
+        estimates = self._values(observations).double()[:, None] + shortfall
+        priors = torch.softmax(q / mcts_dqn.PRIOR_TEMPERATURE, dim=1)
+
+        # Every action can end two ways: failure first, then success.
+        actions = torch.arange(NUM_ACTIONS, dtype=torch.int32).repeat(count)
+        repeated = rows.repeat_interleave(NUM_ACTIONS, 0)
+        attending = subsets.reshape(-1)
+        chances = self._model.failure_chance(turn, repeated, actions, attending)
+        chances = chances.view(count, NUM_ACTIONS)
+        after = self._model.step(
+            turn,
+            repeated.repeat(2, 1),
+            actions.repeat(2),
+            attending.repeat(2),
+            torch.arange(2).repeat_interleave(len(repeated)) == 1,
+        )
+        points_after = after.skill_points + skill_points.repeat_interleave(
+            NUM_ACTIONS
+        ).repeat(2)
+
+        placements = self._model.sample_placements(
+            self._max_simulations * count, self._generator
+        ).view(self._max_simulations, count, -1)
+        rolls = torch.rand(self._max_simulations, count, generator=self._generator)
+        careers = torch.arange(count)
+        visits = torch.zeros(count, NUM_ACTIONS, dtype=torch.float64)
+        totals = torch.zeros_like(visits)
+        values = estimates
+        for simulation in range(self._max_simulations):
+            bonus = (
+                mcts_dqn.UCT_C
+                * priors
+                # Every simulation so far visited one action of every career.
+                * math.sqrt(max(simulation, 1))
+                / (1.0 + visits)
+            )
+            chosen = (values + bonus).argmax(1)
+            success = rolls[simulation] >= chances[careers, chosen]
+            # Where this result is in `after`.
+            result = (success * count + careers) * NUM_ACTIONS + chosen
+            gained = after.rewards[result]
+            if following < MAX_TURNS:
+                reached = self._model.observations(
+                    following,
+                    after.rows[result],
+                    points_after[result],
+                    placements[simulation],
+                )
+                gained = gained + after.alive[result] * self._values(reached)
+            visits[careers, chosen] += 1
+            totals[careers, chosen] += gained
+            values = torch.where(visits > 0, totals / visits.clamp_min(1), estimates)
+        return visits, values
+
+
+def _play_careers(
+    model: BatchModel, search: _BatchSearch, count: int, explore: int, seed: int
+) -> list[_Career]:
+    """Play `count` careers side by side with the search.
+
+    The first `explore` decisions sample an action in proportion to its visits.
+    """
+    generator = torch.Generator().manual_seed(seed)
+    state = model.game.new_initial_state()
+    turn = state.turn
+    rows = model.row(state).repeat(count, 1)
+    skill_points = torch.full((count,), state.stats[5])
+    scores = torch.full((count,), state.returns()[0], dtype=torch.float64)
+    # The careers still going, which `rows` and `skill_points` follow.
+    playing = torch.arange(count)
+    seen: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
+    while turn < MAX_TURNS and len(rows):
+        placements = model.sample_placements(len(rows), generator)
+        subsets = model.subsets(placements)
+        observations = model.observations(turn, rows, skill_points, placements)
+        seen.append((playing, observations, scores[playing]))
+        visits, values = search.visits(turn, rows, skill_points, subsets, observations)
+        if len(seen) <= explore:
+            actions = torch.multinomial(visits, 1, generator=generator)[:, 0]
+        else:
+            # Most visits, then the higher value.
+            most = visits == visits.amax(1, keepdim=True)
+            actions = values.masked_fill(~most, -math.inf).argmax(1)
+        attending = subsets.gather(1, actions[:, None])[:, 0]
+        actions = actions.int()
+        chance = model.failure_chance(turn, rows, actions, attending)
+        success = torch.rand(len(rows), generator=generator) >= chance
+        step = model.step(turn, rows, actions, attending, success)
+        scores[playing] += step.rewards
+        rows, playing = step.rows[step.alive], playing[step.alive]
+        skill_points = (skill_points + step.skill_points)[step.alive]
+        turn = model.next_turn[turn]
+
+    # A career's decisions are the first of `seen`, up to where it ended.
+    observed = torch.zeros(count, len(seen), seen[0][1].shape[1])
+    scores_seen = torch.zeros(count, len(seen), dtype=torch.float64)
+    decisions = torch.zeros(count, dtype=torch.long)
+    for index, (careers, observations, so_far) in enumerate(seen):
+        observed[careers, index] = observations
+        scores_seen[careers, index] = so_far
+        decisions[careers] += 1
+    finished = set(playing.tolist())
+    return [
+        _Career(
+            observed[career, :length].numpy().copy(),
+            scores_seen[career, :length].numpy().copy(),
+            float(scores[career]),
+            career in finished,
+        )
+        for career, length in enumerate(decisions.tolist())
+    ]
 
 
 # Set in each worker process by _init_worker.
-_worker: tuple[nn.Module, ValueNetwork | None, SelfPlayConfig] | None = None
+_worker: tuple[BatchModel, nn.Module, ValueNetwork | None, SelfPlayConfig] | None = None
 
 
 def _init_worker(
@@ -184,27 +328,37 @@ def _init_worker(
 ) -> None:
     global _worker
     torch.set_num_threads(1)
-    _worker = (q_network, value_network, config)
+    _worker = (BatchModel(UmaGame()), q_network, value_network, config)
 
 
-def _self_play_career(seed: int) -> _Career:
+@torch.inference_mode()
+def _self_play_careers(task: tuple[int, int]) -> list[_Career]:
+    """Play one task's careers from (seed, number of careers)."""
     assert _worker is not None
-    q_network, value_network, config = _worker
-    rng = split_rngs(seed).bot_rng
-    search = MCTSSelfPlayBot(
+    seed, count = task
+    model, q_network, value_network, config = _worker
+    # Separate streams, as split_rngs does for a single career.
+    career_seed, search_seed = (
+        int(stream.generate_state(1, np.uint64)[0] >> 1)
+        for stream in np.random.SeedSequence(seed).spawn(2)
+    )
+    search = _BatchSearch(
+        model,
         q_network,
         value_network,
         max_simulations=config.max_simulations,
-        random_state=rng,
+        generator=torch.Generator().manual_seed(search_seed),
     )
-    bot = _ExploringBot(search, rng, config.explore_decisions)
-    state = base.play(bot, seed=seed).state
-    return _Career(
-        np.array(bot.observations),
-        np.array(bot.scores),
-        state.returns()[0],
-        not state.ended_by_race_fail(),
-    )
+    return _play_careers(model, search, count, config.explore_decisions, career_seed)
+
+
+def _tasks(careers: int, stream: np.random.SeedSequence) -> list[tuple[int, int]]:
+    """Split a round's careers into (seed, number of careers) for the workers."""
+    sizes = [_CAREERS_PER_TASK] * (careers // _CAREERS_PER_TASK)
+    if careers % _CAREERS_PER_TASK:
+        sizes.append(careers % _CAREERS_PER_TASK)
+    seeds = np.random.default_rng(stream).integers(0, 2**32, len(sizes))
+    return [(int(seed), size) for seed, size in zip(seeds, sizes)]
 
 
 # ----- Fitting V -----------------------------------------------------------
@@ -308,15 +462,15 @@ def train(
     seed_streams = np.random.SeedSequence(config.seed).spawn(config.rounds)
     buffer: list[list[_Career]] = []
     for index, stream in enumerate(seed_streams):
-        draw = np.random.default_rng(stream)
-        seeds = [int(s) for s in draw.integers(0, 2**32, config.careers_per_round)]
+        tasks = _tasks(config.careers_per_round, stream)
         # Round 1 plays the plain search over the DQN; V is not fitted yet.
         with mp.get_context("spawn").Pool(
             processes or os.cpu_count(),
             _init_worker,
             (q_network, network if index else None, config),
         ) as pool:
-            careers = pool.map(_self_play_career, seeds, chunksize=1)
+            played = pool.map(_self_play_careers, tasks, chunksize=1)
+        careers = [career for task in played for career in task]
 
         buffer = [*buffer, careers][-config.buffer_rounds :]
         pooled = [career for chunk in buffer for career in chunk]
@@ -384,7 +538,7 @@ def play(
 ) -> base.PlayResult:
     """Play one career, training and saving a checkpoint first if missing.
 
-    Training takes hours; see docs/mcts-selfplay-tuning.md.
+    Training takes a while; see docs/mcts-selfplay-tuning.md.
     """
     if not checkpoint.exists():
         train(checkpoint=checkpoint)
@@ -396,13 +550,13 @@ def play(
 def main() -> None:
     args = base.parse_play_args(
         "Play one career with MCTS over the self-play value network, training a "
-        "checkpoint first if missing (about 3 hours on 16 threads).",
+        "checkpoint first if missing (about 30 minutes on 4 cores).",
         default_seed=42,
     )
     if CHECKPOINT.exists():
         print(f"Loading {CHECKPOINT}")
     else:
-        print(f"Training {CHECKPOINT}; this takes hours...")
+        print(f"Training {CHECKPOINT}; this takes about 30 minutes...")
         print(f"Trained in {train():.1f}s")
     result = play(seed=args.seed)
     base.print_result(result)

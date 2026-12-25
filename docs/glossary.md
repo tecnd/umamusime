@@ -18,7 +18,9 @@ Plain-English definitions of technical and game-specific terms used across the U
 ## Tree search and MCTS
 
 - **Backup (backing up):** Propagating the score from a leaf evaluation back up the search tree to the root, updating visit counts and average scores for every move along the path.
+- **Backward induction:** Solving a game with a fixed number of turns from the end: value the last turn first, then use those values for the turn before, back to the start.
 - **Branching factor:** The number of possible next outcomes from a state. Between consecutive training decisions in Umamusime, six cards with six possible placements produce a branching factor of `6^6 = 46,656`.
+- **DP (dynamic programming):** Working out the value of a position from the values of the positions it can lead to. Here **exact** DP means every card layout is counted by its probability, instead of sampling a few.
 - **Expansion / leaf node:** Adding a newly visited state as a node (a **leaf**) at the edge of the search tree so it can be evaluated.
 - **Exploration vs. exploitation:** The core search tradeoff between trying less-tested moves to see if they are better (**exploration**) and re-checking moves that already look strong (**exploitation**).
 - **Horizon (rollout horizon):** How many turns ahead a rollout plays before stopping to score the position. A full-career horizon plays all the way to a terminal state.
@@ -41,7 +43,7 @@ Plain-English definitions of technical and game-specific terms used across the U
 - **AlphaZero:** A reinforcement-learning approach that combines PUCT tree search with neural networks trained by self-play, using the stronger search policy to generate better training data round after round.
 - **Batch size (`batch_size`):** The number of training examples averaged together for one weight update.
 - **Bootstrapping (`n`-step targets):** Training a value network to match the actual points gained over the next `n` decisions plus its own (frozen) prediction at that future state, trading a small amount of bias for lower variance than waiting for the final career score.
-- **Checkpoint:** A saved file (such as `dqn_checkpoint.pt` or `mcts_selfplay_checkpoint.pt`) containing trained neural network weights so the bot can play without retraining.
+- **Checkpoint:** A saved file (such as `dqn_checkpoint.pt`, `mcts_selfplay_checkpoint.pt`, or `exact_dp_checkpoint.pt`) containing trained neural network weights so the bot can play without retraining.
 - **Discount factor (`gamma`):** A multiplier between 0 and 1 that weights future rewards relative to immediate ones. A discount of `1.0` treats points earned late in a career as equally valuable to points earned early.
 - **DQN (Deep Q-Network):** A reinforcement-learning algorithm that trains a neural network to predict Q-values—the expected remaining score for each legal move—through trial-and-error gameplay.
 - **Ensembling:** Combining predictions from several independently trained models to reduce variance and improve accuracy.
@@ -52,11 +54,12 @@ Plain-English definitions of technical and game-specific terms used across the U
 - **Gradient clipping:** Capping the magnitude of weight updates during backpropagation so large occasional errors do not destabilize training.
 - **Greedy policy:** Always choosing the single highest-scoring move according to the model, with no random exploration.
 - **Held-out set (validation set):** Careers or states excluded from gradient updates and used only to evaluate generalization or choose the best training epoch or snapshot.
-- **Huber loss / MSE (Mean Squared Error):** Loss functions that measure prediction error during training. MSE squares each error (penalizing large mistakes heavily); Huber loss behaves like MSE for small errors and linearly for large ones.
+- **Huber loss (Smooth L1) / MSE (Mean Squared Error):** Loss functions that measure prediction error during training. MSE squares each error (penalizing large mistakes heavily); Huber / Smooth L1 behaves like MSE for small errors and linearly for large ones so outliers don't dominate.
 - **Hyperparameter:** A configuration setting chosen before training or search begins (like learning rate, `uct_c`, or replay buffer size), as opposed to network weights learned from data.
 - **Learning rate (`lr`):** The step size used by the optimizer when adjusting neural network weights on each update.
 - **MLP (Multilayer Perceptron) and ReLU:** A basic feedforward neural network built from stacked dense layers (here two hidden layers of 64 units), with **ReLU** (Rectified Linear Unit, `max(0, x)`) adding non-linearity between layers.
 - **Monte Carlo target:** Training a value estimate directly against the actual remaining score observed at the end of a completed career, without bootstrapping.
+- **One-cycle learning-rate schedule (`OneCycleLR`):** A training schedule that ramps the learning rate quickly up to a peak and then smoothly decays it back down over the remaining steps, speeding up convergence.
 - **One-hot encoding:** Representing a categorical value (such as which of 6 slots a support card landed on) as a list of zeros with a single `1` in the active position.
 - **Policy collapse:** A training failure mode where a neural network's greedy play suddenly degrades late in training, leading to frequent early race failures.
 - **Policy head:** A neural-network output trained specifically to predict move probabilities (for instance, matching MCTS visit distributions), separate from predicting state value.
@@ -71,7 +74,7 @@ Plain-English definitions of technical and game-specific terms used across the U
 
 ## Evaluation and engineering
 
-- **`float32` / `float64`:** Single-precision (32-bit) vs. double-precision (64-bit) floating-point numbers. Tiny rounding differences between them can occasionally tip very close tie-breaks during tree search.
+- **`float16` / `float32` / `float64`:** Half-precision (16-bit), single-precision (32-bit), and double-precision (64-bit) floating-point numbers. Half precision shrinks saved checkpoints with tiny rounding impact; slight rounding differences between `float32` and `float64` can occasionally tip very close tie-breaks during tree search.
 - **Paired seeds (and `split_rngs`):** Evaluating two bots on the exact same career seeds—while separating career randomness from bot/search randomness via `split_rngs`—so both bots face identical card placements and fail rolls, sharply reducing noise in comparisons.
 - **RNG (Random Number Generator) and seed:** A deterministic algorithm that generates pseudo-random numbers from an initial integer (**seed**), allowing careers and training runs to be reproduced.
 - **Screening vs. confirmation seeds:** A two-stage evaluation discipline where candidate settings are first filtered on one set of seeds (**screening**) and then re-tested on fresh, unseen seeds (**confirmation**) so lucky noise isn't mistaken for a real gain.
