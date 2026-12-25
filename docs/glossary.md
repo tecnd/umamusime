@@ -54,11 +54,12 @@ Plain-English definitions of technical and game-specific terms used across the U
 - **Gradient clipping:** Capping the magnitude of weight updates during backpropagation so large occasional errors do not destabilize training.
 - **Greedy policy:** Always choosing the single highest-scoring move according to the model, with no random exploration.
 - **Held-out set (validation set):** Careers or states excluded from gradient updates and used only to evaluate generalization or choose the best training epoch or snapshot.
-- **Huber loss / MSE (Mean Squared Error):** Loss functions that measure prediction error during training. MSE squares each error (penalizing large mistakes heavily); Huber loss behaves like MSE for small errors and linearly for large ones.
+- **Huber loss (Smooth L1) / MSE (Mean Squared Error):** Loss functions that measure prediction error during training. MSE squares each error (penalizing large mistakes heavily); Huber / Smooth L1 behaves like MSE for small errors and linearly for large ones so outliers don't dominate.
 - **Hyperparameter:** A configuration setting chosen before training or search begins (like learning rate, `uct_c`, or replay buffer size), as opposed to network weights learned from data.
 - **Learning rate (`lr`):** The step size used by the optimizer when adjusting neural network weights on each update.
 - **MLP (Multilayer Perceptron) and ReLU:** A basic feedforward neural network built from stacked dense layers (here two hidden layers of 64 units), with **ReLU** (Rectified Linear Unit, `max(0, x)`) adding non-linearity between layers.
 - **Monte Carlo target:** Training a value estimate directly against the actual remaining score observed at the end of a completed career, without bootstrapping.
+- **One-cycle learning-rate schedule (`OneCycleLR`):** A training schedule that ramps the learning rate quickly up to a peak and then smoothly decays it back down over the remaining steps, speeding up convergence.
 - **One-hot encoding:** Representing a categorical value (such as which of 6 slots a support card landed on) as a list of zeros with a single `1` in the active position.
 - **Policy collapse:** A training failure mode where a neural network's greedy play suddenly degrades late in training, leading to frequent early race failures.
 - **Policy head:** A neural-network output trained specifically to predict move probabilities (for instance, matching MCTS visit distributions), separate from predicting state value.
@@ -73,7 +74,7 @@ Plain-English definitions of technical and game-specific terms used across the U
 
 ## Evaluation and engineering
 
-- **`float32` / `float64`:** Single-precision (32-bit) vs. double-precision (64-bit) floating-point numbers. Tiny rounding differences between them can occasionally tip very close tie-breaks during tree search.
+- **`float16` / `float32` / `float64`:** Half-precision (16-bit), single-precision (32-bit), and double-precision (64-bit) floating-point numbers. Half precision shrinks saved checkpoints with tiny rounding impact; slight rounding differences between `float32` and `float64` can occasionally tip very close tie-breaks during tree search.
 - **Paired seeds (and `split_rngs`):** Evaluating two bots on the exact same career seeds—while separating career randomness from bot/search randomness via `split_rngs`—so both bots face identical card placements and fail rolls, sharply reducing noise in comparisons.
 - **RNG (Random Number Generator) and seed:** A deterministic algorithm that generates pseudo-random numbers from an initial integer (**seed**), allowing careers and training runs to be reproduced.
 - **Screening vs. confirmation seeds:** A two-stage evaluation discipline where candidate settings are first filtered on one set of seeds (**screening**) and then re-tested on fresh, unseen seeds (**confirmation**) so lucky noise isn't mistaken for a real gain.
